@@ -1,0 +1,12 @@
+{
+  "output": "src/workflow-intrinsics.js",
+  "sha256": "1ea58c5ed33fc910db9110f6dfc064eab41c6c8f2d86aebc0ed0bf224835372a",
+  "dependencies": {},
+  "sources": [
+    {
+      "path": "../../claude-ui-lab/vendor/deepseek-harness/packages/workflow/workflow-ptc/src/intrinsics.ts",
+      "sha256": "ef522a54eb4ba1eabeac9478b19cd78089447717fa77c22026f17f55c224b217"
+    }
+  ],
+  "builderSha256": "c039e55820aa618f1281f5d1107ee22795ea940a46e81d54d10d4538c59a5644"
+}
