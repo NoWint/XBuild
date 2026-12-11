@@ -1,0 +1,2592 @@
+diff --git a/apps/zcode-cli/packages/dsh-runtime/package.json b/apps/zcode-cli/packages/dsh-runtime/package.json
+new file mode 100644
+index 00000000..b8ab7e31
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/package.json
+@@ -0,0 +1,43 @@
++{
++  "name": "@zcode/dsh-runtime",
++  "version": "0.1.0",
++  "private": true,
++  "type": "module",
++  "main": "./dist/index.js",
++  "types": "./dist/index.d.ts",
++  "exports": {
++    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
++    "./contract": { "types": "./dist/contract.d.ts", "import": "./dist/contract.js" },
++    "./worker": { "types": "./dist/worker.d.ts", "import": "./dist/worker.js" },
++    "./package.json": "./package.json"
++  },
++  "scripts": {
++    "build": "tsc",
++    "typecheck": "tsc --noEmit",
++    "test": "vitest run tests",
++    "lint": "oxlint src tests --config ../../../../.oxlintrc.json --no-ignore",
++    "clean": "node ../../scripts/clean-dist.mjs"
++  },
++  "dependencies": {
++    "@deepseek-ai/cordis": "4.1.0",
++    "@deepseek-ai/dsh": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-agent": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-api-gateway": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-app-boot": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-client-modules": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-llm": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-launch-environment": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-http-proxy": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-official-bundles": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-sdk-jsonrpc-server": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-sdk-protocol": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-session": "0.2.2-rc.3",
++    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.3",
++    "zod": "4.6.5"
++  },
++  "devDependencies": {
++    "@types/node": "^24.0.0",
++    "vitest": "^4.1.5"
++  }
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/CONTRACT.md b/apps/zcode-cli/packages/dsh-runtime/src/CONTRACT.md
+new file mode 100644
+index 00000000..fe9d00b7
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/CONTRACT.md
+@@ -0,0 +1,32 @@
++# cli-dsh-runtime
++
++本模块是已授权 DSH 依赖域的进程 adapter，不负责授予信任或改写插件。原始 Cordis/DSH Context、Agent、Session、Hook、Tool 和 LLM 对象图只在域子进程内存在；父进程只持生命周期和可序列化传输。
++
++`@zcode/dsh-runtime/package.json` 是公开只读 metadata 入口；可信 launcher 使用 `createRequire(...).resolve()` 找到外部 distribution，不导入 native graph。普通 Node 与 SEA hidden CLI 均由 parent 明确提供 runner/argsPrefix；worker-entry 只在子进程中执行一次。
++
++- domainId + revision + generation + workspace identity 绑定一次启动。不得按路径复用远程身份、接受旧代际返回或在旧进程尚未退出时报告新一代就绪。
++- 安装及 Profile 由调用方准备；缺包、skipped Bundle、必需服务不就绪、enabled 插件失败必须拒绝启动。包内原始文件不改写。
++- 子环境显式构造；HOME/DSH_HOME/TMP 指向域目录。不默认继承父 credentials、NODE_OPTIONS 或模块注入。stdout/stderr 与 IPC 分离。
++- 初始 Config 是父 owner 已准备并授权的真实 Profile；只加载该 Profile 的 Bundle／patch，不隐式引入 base、sdk-minimal 或 danger-full-access。根 `dataDirectory/cordis.runtime.yml` 由 worker 异步重置为空列表（授权 Profile 不写回），使用上游 Profile resolution、PluginPackages 和 boot 装配。通过公开 Loader hook 保持原 Profile 的资源／解析 baseUrl，原始 Include.filename 与写回在域 data；包含退休 Bundle 的 Profile 必须在授权前迁移，本包只拒绝、不代迁移。显式嵌套 Include 仍拥有其配置文件写回路径，父 owner 必须独立授权这些路径。精确 `@deepseek-ai/dsh-sdk-jsonrpc-server` row 通过启动层 carrier patch 映射为同一上游 HarnessSdkJsonRpcServer 的 IPC wrapper，保留原始 Config／inject／name 和 sdkSessionActivation，不修改源 Profile／包文件；这不是原生 stdio 部署等效。
++- SDK 返回上游 result；notification.payload 保留 `{jsonrpc:'2.0',method,params?}`。`invoke()` 返回独立 `result`、`settled`、`cancel`，`request()` 是 `result` 包装。每次 invocation 可提供独立 host answerer；prompt/query 回执不结束 invocation：command 先等待原始 commandId 对应的 `session.query.completed`，再 await 原始 `session/wait`（Agent 与子任务）；只有独立 `settled` 控制帧释放父方 admission。取消仍 await 原始 Agent/子任务清理。`turn/end` 不能替代原生空闲边界。上游没有 session/cancel，取消指定 session 的在途调用使用真实 Agent.cancel；已接受的 inbox 仍归 Agent 所有。
++- Fetch 返回 `{status,statusText,headers,bodyBase64}`（无 body）或 `{status,statusText,headers,streamId}`；stream.payload 为 `{streamId,event:'chunk'|'end'|'error',chunkBase64?/error?}`，原始字节透传，不重组 SSE。调用者 AbortSignal 绑定 stream 直至 end/error，传输 sequence 不取代原生 Session 日志 sequence。
++- `peer-open` 创建真实 Connection Peer，`peer-close` 先撤销该内部 peerId admission，再 await 原始 Peer.dispose 和所属 native iterators。`fetch.peerId` 与 `remote-stream.peerId` 使用同一 Peer；省略 fetch Peer 时仅兼容原来的 non-interactive domain Peer。streamId 仅在 Peer 内唯一。Remote stream 通过真实 `TypertGateway.wireStream.open` 打开，首次读取前发送注册回执；`data.value` 缺失表示原始 undefined，失败保留原始 code/message/details。`stream-uplink` 使用 262144-byte 有界队列，支持 undefined item 和 half-close；溢出用原始 gateway/uplink-overflow 取消原生 stream。Gateway 值校验和取消语义不改写。
++- `.xbuild-host-overlay.json` 是受批准 digest 覆盖的 Host-owned 最后 patch 层。worker 异步读取并在 boot 前验证有界 JSON patch object array；缺少文件不增加配置，错误文件拒绝启动。它在 Profile patches 之后、launcher 的明确 SDK carrier mapping 之前应用，不写回 `cordis.patch.yml`。
++- 父进程只接受严格 JSON IPC schema、当前 domainId/generation、已登记 requestId 与递增 eventSeq；未知／超限帧不推进状态。异常退出拒绝所有在途调用及 host 审批，stop 在 cleanup 后等待进程退出；cleanup 失败及强制 kill 不报告成功。
++- host request 由 worker 在当前 SDK invocation 中关联 requestId，父 owner 使用 signal 生命周期返回原生答复。没有 host handler 时明确拒绝，不默认授权工具。stdout/stderr 仅作有界 log event，绝不解析成协议。
++- stop 先封闭调用入口，再 await 原始清理和进程退出。不得以过了若干毫秒等同清理成功；终止失联进程后仍需确认退出。
++- 2026-11-15 review fix：POSIX adapter 为 worker 建独立进程组，异步观察实际组／后代身份，退出后终止并确认已观察资源不存在。正常 native cleanup acknowledgment 与观察到的组／树清理是可用边界，不是 arbitrary native OS containment。原生清理后仍存活的 detached escape、观测失败、未知异常退出或强制超时均 fail closed：保留 `.xbuild-domain-owner.json` 和内存 ownership，拒绝目录复用。已由原生清理 reaped 的 detached 后代不误报；held startup failure 在原生清理成功且已观察资源确认释放时可解除所有权，保留原始失败码。旧 supervisor 消失不自动解除记录；该 metadata lease 仅防意外重用，不是安全凭据。Windows／其他未实现平台在 spawn 前明确拒绝，不能以 taskkill 替代 Job Object。当前 Linux/macOS 不声称 sandboxed 或限制 unrestricted native-code grant。
++- worker 的 stopped/failed 帧先于 root 退出；stopped 需父方完成资源观察后发送内部 exit 帧，失败需父方观察后终止。这样 startup failure 不会先让 detached 子进程失去可追踪的父身份。真正 abrupt exit 无法证明未知 escape 已清理，始终隔离目录。
++- 快照在 ready、stop 前、stopped 屏障、强制终止前和退出验证时被实际 await；任一观测失败永久使本次释放不可验证。worker 退出时立即关闭 admission，资源验证未结束前不发布 stopped。POSIX creation identity 使用已验证的 pid/ppid/pgid/lstart；macOS lstart 只有秒级精度，不是 PID handle 或安全证明。残留组内身份未知时不冒险宣称释放，保留隔离记录。
++- 同 Peer 重复 streamId 在 native admission 时只拒绝新 request（error/settled）；不得发布成功 metadata 或同 id 的 stream 终态。已登记的 incumbent 保持取消、uplink 与事件关联；不同 Peer 可使用同一 id。
++- 本模块的 IPC 不是逐插件安全沙箱。可信依赖域内共享同步语义的产品边界见 docs/plugins/dsh-compatibility/spec.md。
++
++```text
++已授权 Profile → supervisor → generation-bound IPC → native Context
++stop          → 禁止新调用 → native dispose → stopped → 平台资源观察 → exit
++              → 清理并确认已观察组／树 → clean release 或持久 quarantine → 请求结算
++
++attachment → peer-open → 原始 Peer → fetch / Gateway stream
++                              └─ peer-close → signal abort → iterator.return → settled
++invoke → 原始 SDK → result 回执 → correlated command completion → Agent/子任务 wait → settled
++```
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/contract.example.ts b/apps/zcode-cli/packages/dsh-runtime/src/contract.example.ts
+new file mode 100644
+index 00000000..b9428178
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/contract.example.ts
+@@ -0,0 +1,9 @@
++import type { DshDomain, DshJson } from "./contract.js";
++
++export async function inspectAndCloseDshDomain(domain: DshDomain): Promise<DshJson> {
++  try {
++    return await domain.request({ kind: "plugins" });
++  } finally {
++    await domain.stop();
++  }
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/contract.ts b/apps/zcode-cli/packages/dsh-runtime/src/contract.ts
+new file mode 100644
+index 00000000..b9ec934a
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/contract.ts
+@@ -0,0 +1,128 @@
++export type DshJson = null | boolean | number | string | DshJson[] | { [key: string]: DshJson };
++
++export interface DshWorkspace {
++  workspacePath: string;
++  workspaceIdentity?: string;
++  remoteSessionId?: string;
++}
++
++export interface DshDomainRunner {
++  executable: string;
++  /** Prefix selects the CLI's embedded worker for SEA; absent uses the built Node worker. */
++  argsPrefix?: string[];
++}
++
++export interface DshDomainStartOptions {
++  domainId: string;
++  revision: string;
++  generation: number;
++  workspace: DshWorkspace;
++  profileDirectory: string;
++  installationAnchor: string;
++  dataDirectory: string;
++  /** An explicit environment, never implicitly merged with process.env. */
++  environment: Record<string, string>;
++  runner?: DshDomainRunner;
++  /** Only liveness bounds; a native model turn has no fixed request deadline. */
++  startupTimeoutMs?: number;
++  shutdownTimeoutMs?: number;
++  onHostRequest?: (
++    method: string,
++    params: DshJson,
++    context: { signal: AbortSignal },
++  ) => Promise<DshJson>;
++}
++
++export type DshDomainRequest =
++  | { kind: "sdk"; method: string; params: DshJson }
++  | { kind: "plugins" }
++  | { kind: "client-graph" }
++  | { kind: "peer-open"; peerId: string; interactions: "answer" | "none" }
++  | { kind: "peer-close"; peerId: string }
++  | { kind: "remote-stream"; peerId: string; streamId: string; endpoint: string; payload: DshJson }
++  | { kind: "stream-uplink"; peerId: string; streamId: string; value?: DshJson; end?: boolean }
++  | {
++      kind: "fetch";
++      peerId?: string;
++      path: string;
++      method?: "GET" | "HEAD" | "POST";
++      headers?: Record<string, string>;
++      bodyBase64?: string;
++    };
++
++export interface DshSdkNotification {
++  jsonrpc: "2.0";
++  method: string;
++  params?: DshJson;
++}
++
++export type DshFetchResult = {
++  status: number;
++  statusText: string;
++  headers: Record<string, string>;
++} & ({ bodyBase64: string; streamId?: never } | { streamId: string; bodyBase64?: never });
++
++export type DshStreamPayload =
++  | { streamId: string; event: "chunk"; chunkBase64: string }
++  | { streamId: string; event: "end" }
++  | { streamId: string; event: "error"; error: string };
++
++export type DshRemoteStreamPayload =
++  | { peerId: string; streamId: string; event: "data"; value?: DshJson }
++  | { peerId: string; streamId: string; event: "end" }
++  | { peerId: string; streamId: string; event: "error"; error: { code: string; message: string; details: DshJson } };
++
++export interface DshInvocationOptions {
++  signal?: AbortSignal;
++  onHostRequest?: DshDomainStartOptions["onHostRequest"];
++}
++
++export interface DshInvocation {
++  result: Promise<DshJson>;
++  /** Native work has actually unwound; a receipt does not settle this promise. */
++  settled: Promise<void>;
++  cancel(): void;
++}
++
++export type DshDomainErrorCode =
++  | "DSH_DOMAIN_INVALID_OPTIONS"
++  | "DSH_DOMAIN_CONFLICT"
++  | "DSH_DOMAIN_PLATFORM_UNSUPPORTED"
++  | "DSH_DOMAIN_RESOURCE_QUARANTINED"
++  | "DSH_DOMAIN_STARTUP_FAILED"
++  | "DSH_DOMAIN_STARTUP_TIMEOUT"
++  | "DSH_DOMAIN_REQUEST_FAILED"
++  | "DSH_DOMAIN_CANCELLED"
++  | "DSH_DOMAIN_STOPPED"
++  | "DSH_DOMAIN_EXITED"
++  | "DSH_DOMAIN_SHUTDOWN_FAILED"
++  | "DSH_DOMAIN_SHUTDOWN_TIMEOUT"
++  | "DSH_DOMAIN_PROTOCOL_ERROR";
++
++export interface DshDomainInfo {
++  domainId: string;
++  revision: string;
++  generation: number;
++  workspace: DshWorkspace;
++  state: "starting" | "running" | "stopping" | "stopped" | "failed";
++  pid?: number;
++  runtimeVersion: string;
++}
++
++export interface DshDomainEvent {
++  domainId: string;
++  generation: number;
++  /** Transport ordering only; original Session sequence remains in payload. */
++  sequence: number;
++  kind: "notification" | "log" | "exit" | "stream";
++  payload: DshJson;
++}
++
++export interface DshDomain {
++  readonly info: DshDomainInfo;
++  invoke(request: DshDomainRequest, options?: DshInvocationOptions): DshInvocation;
++  request(request: DshDomainRequest, options?: DshInvocationOptions): Promise<DshJson>;
++  subscribe(listener: (event: DshDomainEvent) => void): () => void;
++  /** Confirms native and observed process cleanup; unverifiable release quarantines data. Idempotent. */
++  stop(): Promise<void>;
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/index.ts b/apps/zcode-cli/packages/dsh-runtime/src/index.ts
+new file mode 100644
+index 00000000..99263f8b
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/index.ts
+@@ -0,0 +1,7 @@
++export type * from './contract.js';
++export { DshDomainError } from './ipc.js';
++export { startDshDomain } from './supervisor.js';
++export async function runDshDomainWorker(): Promise<void> {
++  const { runDshDomainWorker: run } = await import('./worker.js');
++  await run();
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/ipc.ts b/apps/zcode-cli/packages/dsh-runtime/src/ipc.ts
+new file mode 100644
+index 00000000..1510d72c
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/ipc.ts
+@@ -0,0 +1,120 @@
++import { z } from 'zod';
++import type { DshDomainErrorCode, DshJson } from './contract.js';
++
++export const PROTOCOL_VERSION = 1;
++export const MAX_FRAME_BYTES = 8 * 1024 * 1024;
++export const STREAM_CHUNK_BYTES = 64 * 1024;
++export const STARTUP_TIMEOUT_MS = 30_000;
++export const SHUTDOWN_TIMEOUT_MS = 10_000;
++
++const text = z.string().min(1);
++const positive = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
++const base64 = z.string().regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/);
++const notificationSchema = z.strictObject({ jsonrpc: z.literal('2.0'), method: text, params: z.json().optional() });
++const remoteErrorSchema = z.strictObject({ code: text, message: z.string(), details: z.json() });
++const remoteStreamSchema = z.discriminatedUnion('event', [
++  z.strictObject({ peerId: text, streamId: text, event: z.literal('data'), value: z.json().optional() }),
++  z.strictObject({ peerId: text, streamId: text, event: z.literal('end') }),
++  z.strictObject({ peerId: text, streamId: text, event: z.literal('error'), error: remoteErrorSchema }),
++]);
++const streamSchema = z.discriminatedUnion('event', [
++  z.strictObject({ streamId: text, event: z.literal('chunk'), chunkBase64: base64 }),
++  z.strictObject({ streamId: text, event: z.literal('end') }),
++  z.strictObject({ streamId: text, event: z.literal('error'), error: z.string() }),
++]);
++export const workspaceSchema = z.strictObject({
++  workspacePath: text, workspaceIdentity: text.optional(), remoteSessionId: text.optional(),
++});
++export const workerOptionsSchema = z.strictObject({
++  domainId: text, revision: text, generation: positive,
++  workspace: workspaceSchema, profileDirectory: text, installationAnchor: text, dataDirectory: text,
++  environment: z.record(text, z.string()),
++});
++export type WorkerOptions = z.infer<typeof workerOptionsSchema>;
++export const hostOverlaySchema = z.array(z.record(z.string(), z.json()));
++
++export const requestSchema = z.discriminatedUnion('kind', [
++  z.strictObject({ kind: z.literal('sdk'), method: text, params: z.json() }),
++  z.strictObject({ kind: z.literal('plugins') }),
++  z.strictObject({ kind: z.literal('client-graph') }),
++  z.strictObject({ kind: z.literal('peer-open'), peerId: text, interactions: z.enum(['answer', 'none']) }),
++  z.strictObject({ kind: z.literal('peer-close'), peerId: text }),
++  z.strictObject({ kind: z.literal('remote-stream'), peerId: text, streamId: text, endpoint: text, payload: z.json() }),
++  z.strictObject({ kind: z.literal('stream-uplink'), peerId: text, streamId: text, value: z.json().optional(), end: z.boolean().optional() }),
++  z.strictObject({
++    kind: z.literal('fetch'), peerId: text.optional(), path: text, method: z.enum(['GET', 'HEAD', 'POST']).optional(),
++    headers: z.record(text, z.string()).optional(), bodyBase64: base64.optional(),
++  }),
++]);
++
++const base = {
++  protocolVersion: z.literal(PROTOCOL_VERSION), domainId: text, generation: positive,
++};
++const errorSchema = z.strictObject({ code: text, message: z.string(), details: z.json().optional() });
++export type WireError = z.infer<typeof errorSchema>;
++export const parentMessageSchema = z.discriminatedUnion('type', [
++  z.strictObject({ ...base, type: z.literal('init'), options: workerOptionsSchema }),
++  z.strictObject({ ...base, type: z.literal('request'), requestId: positive, request: requestSchema }),
++  z.strictObject({ ...base, type: z.literal('cancel'), requestId: positive }),
++  z.strictObject({ ...base, type: z.literal('stop') }),
++  z.strictObject({ ...base, type: z.literal('exit') }),
++  z.strictObject({ ...base, type: z.literal('host-result'), hostRequestId: positive, result: z.json() }),
++  z.strictObject({ ...base, type: z.literal('host-error'), hostRequestId: positive, error: errorSchema }),
++]);
++export const childMessageSchema = z.discriminatedUnion('type', [
++  z.strictObject({ ...base, type: z.literal('ready'), runtimeVersion: text }),
++  z.strictObject({ ...base, type: z.literal('failed'), error: errorSchema, cleanupComplete: z.boolean() }),
++  z.strictObject({ ...base, type: z.literal('stopped') }),
++  z.strictObject({ ...base, type: z.literal('result'), requestId: positive, result: z.json() }),
++  z.strictObject({ ...base, type: z.literal('error'), requestId: positive, error: errorSchema }),
++  z.strictObject({ ...base, type: z.literal('settled'), requestId: positive }),
++  z.strictObject({
++    ...base, type: z.literal('event'), eventSeq: positive,
++    kind: z.enum(['notification', 'stream']), payload: z.json(),
++  }).superRefine((message, context) => {
++    // JSON 合法不等于 carrier envelope 合法；未知嵌套字段不能推进 generation 的 event sequence。
++    const schema = message.kind === 'notification' ? notificationSchema : z.union([streamSchema, remoteStreamSchema]);
++    if (!schema.safeParse(message.payload).success) context.addIssue({ code: 'custom', message: 'Invalid native event carrier payload' });
++  }),
++  z.strictObject({ ...base, type: z.literal('host-request'), requestId: positive, hostRequestId: positive, method: text, params: z.json() }),
++  z.strictObject({ ...base, type: z.literal('host-cancel'), hostRequestId: positive }),
++]);
++export type ParentMessage = z.infer<typeof parentMessageSchema>;
++export type ChildMessage = z.infer<typeof childMessageSchema>;
++export type Envelope = { protocolVersion: 1; domainId: string; generation: number };
++
++export class DshDomainError extends Error {
++  constructor(readonly code: DshDomainErrorCode, message: string, options?: ErrorOptions, readonly details?: DshJson) {
++    super(message, options);
++    this.name = 'DshDomainError';
++  }
++}
++
++export function wireError(error: unknown, fallback: DshDomainErrorCode): WireError {
++  return {
++    code: error instanceof DshDomainError ? error.code : fallback,
++    message: error instanceof Error ? error.message : String(error),
++    ...(error instanceof DshDomainError && error.details !== undefined ? { details: error.details } : {}),
++  };
++}
++export function fromWire(error: WireError, fallback: DshDomainErrorCode): DshDomainError {
++  return new DshDomainError(fallback, error.message, undefined, error.details);
++}
++
++export function parseFrame<S extends z.ZodType>(schema: S, value: unknown): z.infer<S> | undefined {
++  try {
++    const encoded = JSON.stringify(value);
++    if (encoded === undefined || Buffer.byteLength(encoded) > MAX_FRAME_BYTES) return undefined;
++    const parsed = schema.safeParse(value);
++    return parsed.success ? parsed.data : undefined;
++  } catch { return undefined; }
++}
++
++export function jsonValue(value: unknown): DshJson {
++  // 上游返回对象可以有可选 undefined 字段；按 JSON 边界规范化，不能反射原生 Context 对象。
++  const encoded = JSON.stringify(value);
++  if (encoded === undefined || Buffer.byteLength(encoded) > MAX_FRAME_BYTES) {
++    throw new DshDomainError('DSH_DOMAIN_PROTOCOL_ERROR', 'Native payload is not a bounded JSON value');
++  }
++  return z.json().parse(JSON.parse(encoded)) as DshJson;
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/module.ts b/apps/zcode-cli/packages/dsh-runtime/src/module.ts
+new file mode 100644
+index 00000000..22041e27
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/module.ts
+@@ -0,0 +1,10 @@
++/**
++ * cli-dsh-runtime 模块清单（architecture-governance managed 模块）。
++ * 层：adapters。修改 requires 时同步更新 architecture-policy.yaml（检查器会校验两者一致）。
++ */
++export const cliDshRuntimeModule = {
++  id: "cli-dsh-runtime",
++  requires: [],
++  provides: ["cli-dsh-runtime"],
++  publicEntrypoints: ["index.ts", "contract.ts"],
++} as const;
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/native-runtime.ts b/apps/zcode-cli/packages/dsh-runtime/src/native-runtime.ts
+new file mode 100644
+index 00000000..055e47e5
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/native-runtime.ts
+@@ -0,0 +1,322 @@
++import { readFile, writeFile } from 'node:fs/promises';
++import { join } from 'node:path';
++import { fileURLToPath, pathToFileURL } from 'node:url';
++import { Context } from '@deepseek-ai/cordis';
++import { boot, composeEntries, createRuntimeResolution, loadProfileDirectory, readProfileManifest, PluginPackages, type ProfileContext } from '@deepseek-ai/dsh-app-boot';
++import { RETIRED_BUNDLES } from '@deepseek-ai/dsh-official-bundles';
++import ClientModuleRegistry from '@deepseek-ai/dsh-client-modules';
++import type { HostConnectionHandle, PeerScope } from '@deepseek-ai/dsh-client-connection';
++import { createLaunchEnvironmentSnapshot, DSH_LAUNCH_ENVIRONMENT_KEY } from '@deepseek-ai/dsh-launch-environment';
++import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy';
++import { Config as SdkConfig, inject as sdkInject, name as sdkName, HarnessSdkJsonRpcServer, type JsonRpcConfig } from '@deepseek-ai/dsh-sdk-jsonrpc-server';
++import type { JsonRpcTransportPeer } from '@deepseek-ai/dsh-sdk-protocol';
++import { SessionId } from '@deepseek-ai/dsh-session';
++import type { TypertGateway } from '@deepseek-ai/dsh-api-gateway';
++import type { DshDomainRequest, DshJson } from './contract.js';
++import { DshDomainError, hostOverlaySchema, jsonValue, parseFrame, type WorkerOptions } from './ipc.js';
++import { Uplink } from './uplink.js';
++
++const ACTIVE_FIBER_STATE = 2;
++const PINNED_VERSION = '0.2.2-rc.3';
++const SDK_STDIO_PACKAGE = '@deepseek-ai/dsh-sdk-jsonrpc-server';
++
++/** Only this child adapter holds the original Context and native service graph. */
++export class NativeRuntime {
++  private ctx?: Context;
++  private sdk?: HarnessSdkJsonRpcServer;
++  private sdkMount?: Promise<void>;
++  private peer?: PeerScope;
++  private readonly peers = new Map<string, PeerScope>();
++  private readonly streams = new Map<string, { peerId: string; uplink: Uplink; done: Promise<void>; resolve(): void }>();
++  private disposeProxy?: () => Promise<void>;
++  private closeTask?: Promise<void>;
++  private diagnostics?: Context;
++  private observingCleanup = false;
++  private readonly cleanupErrors: unknown[] = [];
++  private readonly sdkNotifications = new Set<(method: string, params?: object) => void>();
++  private readonly transport: JsonRpcTransportPeer;
++  runtimeVersion = '';
++
++  constructor(private readonly options: WorkerOptions, transport: JsonRpcTransportPeer) {
++    this.transport = {
++      request: (method, params, signal) => transport.request(method, params, signal),
++      notify: (method, params) => {
++        for (const notify of this.sdkNotifications) notify(method, params);
++        transport.notify(method, params);
++      },
++    };
++  }
++
++  async start(): Promise<void> {
++    const manifest = JSON.parse(await readFile(fileURLToPath(import.meta.resolve('@deepseek-ai/dsh/package.json')), 'utf8')) as { version: string };
++    if (manifest.version !== PINNED_VERSION) throw new Error(`Expected pinned DSH ${PINNED_VERSION}, got ${manifest.version}`);
++    this.runtimeVersion = manifest.version;
++    // 上游 loadProfileDirectory 会迁移退休 Bundle 并写回 manifest；授权后的 immutable revision 必须先拒绝这种输入。
++    const profileManifest = readProfileManifest('zcode-dsh-domain', this.options.profileDirectory);
++    if (profileManifest.dsh?.profile?.bundles?.some(bundle => RETIRED_BUNDLES.has(bundle))) {
++      throw new Error('Approved immutable Profile requires retired-bundle migration before authorization');
++    }
++    const profile = loadProfileDirectory('zcode-dsh-domain', this.options.profileDirectory, this.options.installationAnchor);
++    if (profile.skippedBundles.length) throw new Error(`Profile skipped selected bundles: ${profile.skippedBundles.map(bundle => `${bundle.packageName}: ${bundle.reason}`).join('; ')}`);
++    const patches = [...profile.layers.flatMap(layer => layer.patches), ...profile.patches];
++    let overlay: string | undefined;
++    try { overlay = await readFile(join(profile.dir, '.xbuild-host-overlay.json'), 'utf8'); }
++    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
++    if (overlay !== undefined) {
++      // Host overlay 也是授权代码基线的一部分；无效数组必须在原生 boot 前拒绝，不能忽略配置。
++      const parsed = parseFrame(hostOverlaySchema, JSON.parse(overlay));
++      if (!parsed) throw new Error('Host-owned overlay must be a bounded JSON patch object array');
++      patches.push(...parsed);
++    }
++    // 精确模块 carrier 映射已授权：保留原始 Config/inject/name，只把 stdio 部署换成独立 IPC。
++    const entries = composeEntries([patches]);
++    const sdkRows: string[] = [];
++    const visit = (rows: typeof entries): void => {
++      for (const row of rows) {
++        if (row.name === SDK_STDIO_PACKAGE) sdkRows.push(row.id);
++        if (Array.isArray(row.config)) visit(row.config as typeof entries);
++      }
++    };
++    visit(entries);
++    patches.push(...sdkRows.map(id => ({ id, name: 'cordis:zcode-sdk-ipc' })));
++    const rootConfig = join(this.options.dataDirectory, 'cordis.runtime.yml');
++    // 上游 Loader 可持久化树；mutable root 必须在域 data 中，不能修改已授权 revision 的完整性基线。
++    await writeFile(rootConfig, '[]\n');
++    const resolution = await createRuntimeResolution({ installAnchor: this.options.installationAnchor, profile });
++    const environment = createLaunchEnvironmentSnapshot([{ source: 'process', values: { ...process.env } as Record<string, string> }]);
++    this.disposeProxy = await installProxyFromEnvironment(environment, message => process.stderr.write(`${message}\n`));
++    const profileContext: ProfileContext = {
++      name: profile.name, dir: profile.dir, patchPath: profile.patchPath, installAnchor: this.options.installationAnchor,
++      cwd: this.options.workspace.workspacePath, home: this.options.dataDirectory,
++      startedBundles: profile.layers.map(layer => layer.packageName), overlays: [], telemetryDisabledEnv: this.options.environment.DSH_TELEMETRY_DISABLED,
++    };
++    this.ctx = await boot('zcode-dsh-domain', rootConfig, patches, async ctx => {
++      this.ctx = ctx;
++      // Cordis 原始 Fiber 清理会吞并 rejection 并 logger.error；独立真实 Context 的 exporter 必须跨越 root disposal。
++      this.diagnostics = new Context();
++      this.diagnostics.logger = ctx.logger;
++      this.diagnostics.logger.exporter({ levels: { default: 0 }, export: message => {
++        if (this.observingCleanup && message.type === 'error') this.cleanupErrors.push(...message.args);
++      } });
++      ctx.provide('profileContext', profileContext);
++      // Include.filename 保持 domain-data 写回位置；公开 Loader hook 保留原 Profile 的 resolution/资源 baseUrl。
++      ctx.on('loader/patch-context', (entry, next) => {
++        const tree = entry.parent.tree;
++        if (tree.ctx.fiber.entry?.options.id === 'include') tree.ctx.baseUrl = new URL('./', pathToFileURL(join(profile.dir, 'package.json'))).href;
++        return next();
++      });
++      ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, environment);
++      ctx.loader.builtins['zcode-sdk-ipc'] = {
++        name: sdkName, inject: sdkInject, Config: SdkConfig,
++        apply: (sdkCtx: Context, config: JsonRpcConfig) => {
++          if (this.sdk) throw new Error('One domain cannot mount multiple SDK deployment rows');
++          const server = new HarnessSdkJsonRpcServer(sdkCtx, this.transport, { maxTokensAsSuccess: config.maxTokensAsSuccess });
++          this.sdk = server;
++          sdkCtx.provide('sdkSessionActivation', { ready: true });
++          sdkCtx.effect(() => () => server.shutdown(), 'zcode SDK IPC carrier');
++        },
++      };
++      await ctx.plugin(PluginPackages, { resolution });
++    }, pathToFileURL(join(profile.dir, 'package.json')).href);
++    if (this.ctx.fiber.state !== ACTIVE_FIBER_STATE || !this.ctx.get('loader')) throw new Error('Native Profile disposed before activation');
++    // 上游默认仅 required ids 失败会拒绝；依赖域已授权的所有 enabled rows 都必须完整激活。
++    for (const entry of this.ctx.loader.entries()) {
++      if (entry.disabled) continue;
++      if (entry.fiber?.state !== ACTIVE_FIBER_STATE) {
++        throw new Error(`Enabled plugin ${entry.options.id} (${entry.options.name}) did not activate`);
++      }
++    }
++    if (!this.ctx.get('clientModules')) await this.ctx.plugin(ClientModuleRegistry);
++    const connection = this.ctx.get('connection') as HostConnectionHandle | undefined;
++    if (connection) this.peer = connection.createPeer({ principal: { kind: 'owner' }, interactions: 'none' });
++  }
++
++  async sdkRequest(
++    method: string,
++    params: DshJson,
++    signal: AbortSignal,
++    retain?: (completion: Promise<void>) => void,
++  ): Promise<DshJson> {
++    const ctx = this.context();
++    this.sdkMount ??= (async () => {
++      if (!ctx.get('agents') || !ctx.get('workingDirectory') || !ctx.get('llm')) throw new Error('SDK requires Profile-owned agents, workingDirectory and llm services');
++      if (!this.sdk) this.sdk = new HarnessSdkJsonRpcServer(ctx, this.transport);
++    })();
++    await this.sdkMount;
++    if (params !== null && (typeof params !== 'object' || Array.isArray(params))) throw new TypeError('SDK params must be an object or null');
++    const sessionId = params && typeof params.sessionId === 'string' ? params.sessionId : undefined;
++    let commandId: string | undefined;
++    const completedCommands = new Set<string>();
++    let completeCommand!: () => void;
++    const commandCompleted = new Promise<void>(resolve => { completeCommand = resolve; });
++    const observeCommand = (notification: string, payload?: object) => {
++      if (notification !== 'session.query.completed' || !payload || Reflect.get(payload, 'sessionId') !== sessionId) return;
++      const completed = Reflect.get(payload, 'commandId');
++      if (typeof completed !== 'string') return;
++      completedCommands.add(completed);
++      if (completed === commandId) completeCommand();
++    };
++    if (method === 'session/query') this.sdkNotifications.add(observeCommand);
++    const cancel = () => {
++      if (sessionId) ctx.get('agents')?.get(SessionId(sessionId))?.cancel({ kind: 'user' });
++      // 取消先结束 command observer 等待，再 await 原始 Agent/子任务清理，不把取消当作成功活动完成。
++      completeCommand();
++    };
++    // 创建 Session 是异步的；cancel 可能先于 Agent 发布，后续 running 通知必须再次检查。
++    const releaseStatus = ctx.on('agent/status', ({ agent }) => { if (signal.aborted && agent.session.id === sessionId) agent.cancel({ kind: 'user' }); });
++    signal.addEventListener('abort', cancel, { once: true });
++    const release = () => { signal.removeEventListener('abort', cancel); releaseStatus(); this.sdkNotifications.delete(observeCommand); };
++    let retained = false;
++    try {
++      signal.throwIfAborted();
++      const result = await this.sdk!.handleRequest(method, params === null ? undefined : params as Record<string, unknown>);
++      const receipt = result !== null && typeof result === 'object' && 'messageId' in result;
++      const execution = result !== null && typeof result === 'object' && 'kind' in result && result.kind === 'command' && 'execution' in result
++        && result.execution !== null && typeof result.execution === 'object' ? result.execution : undefined;
++      if (execution && 'commandId' in execution && typeof execution.commandId === 'string') {
++        commandId = execution.commandId;
++        if (completedCommands.has(commandId) || signal.aborted) completeCommand();
++      }
++      if (sessionId && (receipt || commandId) && retain && (method === 'session/prompt' || method === 'session/query')) {
++        // 回执只证明入队；原始 wait 同时观察 Agent 与子任务，不能在回执返回或 turn/end 时撤销取消权。
++        retained = true;
++        retain((async () => {
++          // command 回执不代表 command-admitted 工作结束；先等原始 correlated completion，再等真实子任务树。
++          if (commandId) await commandCompleted;
++          await this.sdk!.handleRequest('session/wait', { sessionId });
++        })().finally(release));
++      }
++      signal.throwIfAborted();
++      return jsonValue(result);
++    } finally { if (!retained) release(); }
++  }
++
++  plugins(): DshJson {
++    return [...this.context().loader.entries()].map(entry => ({
++      id: entry.options.id, name: entry.options.name,
++      state: entry.disabled ? 'disabled' : entry.fiber?.state === ACTIVE_FIBER_STATE ? 'active' : 'inactive',
++    }));
++  }
++
++  graph(): DshJson { return jsonValue(this.context().clientModules.graph()); }
++
++  openPeer(peerId: string, interactions: 'answer' | 'none'): DshJson {
++    if (this.peers.has(peerId)) throw new Error('Native Peer is already open');
++    const connection = this.context().get('connection') as HostConnectionHandle | undefined;
++    if (!connection) throw new Error('Profile does not provide native Connection');
++    this.peers.set(peerId, connection.createPeer({ principal: { kind: 'owner' }, interactions }));
++    return {};
++  }
++
++  async closePeer(peerId: string): Promise<DshJson> {
++    const peer = this.peers.get(peerId);
++    if (!peer) throw new Error('Native Peer is not open');
++    this.peers.delete(peerId);
++    const streams = [...this.streams.values()].filter(stream => stream.peerId === peerId);
++    await peer.dispose();
++    await Promise.all(streams.map(stream => stream.done));
++    return {};
++  }
++
++  async openRemoteStream(request: Extract<DshDomainRequest, { kind: 'remote-stream' }>, signal: AbortSignal) {
++    const peer = this.selectPeer(request.peerId);
++    const gateway = this.gateway();
++    const key = JSON.stringify([request.peerId, request.streamId]);
++    if (this.streams.has(key)) throw new Error('Native stream is already open');
++    const controller = new AbortController();
++    const lifetime = AbortSignal.any([signal, peer.signal, controller.signal]);
++    const uplink = new Uplink(request.endpoint, lifetime, error => controller.abort(error));
++    let resolve!: () => void;
++    const done = new Promise<void>(yes => { resolve = yes; });
++    const record = { peerId: request.peerId, uplink, done, resolve };
++    this.streams.set(key, record);
++    const close = async () => {
++      await uplink.return();
++      if (this.streams.get(key) === record) this.streams.delete(key);
++      resolve();
++    };
++    try {
++      const values = await gateway.wireStream.open(request.endpoint, request.payload, uplink, peer, lifetime);
++      return { values, close, failure: gateway.wireStream.failure };
++    } catch (error) { await close(); throw error; }
++  }
++
++  uplink(request: Extract<DshDomainRequest, { kind: 'stream-uplink' }>): DshJson {
++    this.selectPeer(request.peerId);
++    const stream = this.streams.get(JSON.stringify([request.peerId, request.streamId]));
++    if (!stream) throw new Error('Native stream is not open');
++    stream.uplink.push(request.value, request.end);
++    return {};
++  }
++
++  remoteFailure(error: unknown): DshJson {
++    const gateway = this.context().get('typertGateway') as TypertGateway | undefined;
++    return gateway ? jsonValue(gateway.wireStream.failure(error))
++      : { code: 'DSH_DOMAIN_REQUEST_FAILED', message: error instanceof Error ? error.message : String(error), details: {} };
++  }
++
++  async fetch(request: Extract<DshDomainRequest, { kind: 'fetch' }>, signal: AbortSignal): Promise<Response> {
++    const ctx = this.context();
++    const origin = 'http://dsh.domain.local';
++    if (!request.path.startsWith('/') || request.path.startsWith('//')) throw new TypeError('Fetch requires a domain-relative path');
++    const url = new URL(request.path, origin);
++    if (url.origin !== origin) throw new TypeError('Fetch cannot select an external authority');
++    const native = new Request(url, {
++      method: request.method ?? 'GET', headers: request.headers,
++      ...(request.bodyBase64 === undefined ? {} : { body: Buffer.from(request.bodyBase64, 'base64') }), signal,
++    });
++    signal.throwIfAborted();
++    if (url.pathname.startsWith('/plugins/')) return ctx.clientModules.fetchBundle(native);
++    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
++      const connection = ctx.get('connection') as (HostConnectionHandle & { createSharedFetchHandler(channel: '/api'): { fetch(request: Request, peer: PeerScope): Promise<Response> } }) | undefined;
++      if (!connection) throw new Error('Profile does not provide native Connection');
++      // 使用真实 Connection exact-route / interceptor 和 Peer，不再造 RPC 或 MCP 转换。
++      return connection.createSharedFetchHandler('/api').fetch(native, this.selectPeer(request.peerId));
++    }
++    return new Response('not found', { status: 404 });
++  }
++
++  cancelAll(): void {
++    for (const agent of this.ctx?.get('agents')?.list() ?? []) agent.cancel({ kind: 'user' });
++  }
++
++  close(): Promise<void> {
++    this.closeTask ??= (async () => {
++      const failures: unknown[] = [];
++      this.cancelAll();
++      for (const peer of this.peers.values()) {
++        try { await peer.dispose(); } catch (error) { failures.push(error); }
++      }
++      this.peers.clear();
++      for (const dispose of [() => this.sdk?.shutdown(), () => this.peer?.dispose()]) {
++        try { await dispose(); } catch (error) { failures.push(error); }
++      }
++      this.observingCleanup = true;
++      try { await this.ctx?.fiber.dispose(); } catch (error) { failures.push(error); }
++      this.observingCleanup = false;
++      failures.push(...this.cleanupErrors);
++      for (const dispose of [() => this.disposeProxy?.(), () => this.diagnostics?.fiber.dispose()]) {
++        try { await dispose(); } catch (error) { failures.push(error); }
++      }
++      if (failures.length) throw new AggregateError(failures, 'Native domain cleanup failed');
++    })();
++    return this.closeTask;
++  }
++
++  private context(): Context {
++    if (!this.ctx) throw new DshDomainError('DSH_DOMAIN_STARTUP_FAILED', 'Native Context is not initialized');
++    return this.ctx;
++  }
++
++  private selectPeer(peerId?: string): PeerScope {
++    const peer = peerId === undefined ? this.peer : this.peers.get(peerId);
++    if (!peer || peer.signal.aborted) throw new Error('Native Peer is not open');
++    return peer;
++  }
++
++  private gateway(): TypertGateway {
++    const gateway = this.context().get('typertGateway') as TypertGateway | undefined;
++    if (!gateway) throw new Error('Profile does not provide native TypertGateway');
++    return gateway;
++  }
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/ownership.ts b/apps/zcode-cli/packages/dsh-runtime/src/ownership.ts
+new file mode 100644
+index 00000000..04fdab00
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/ownership.ts
+@@ -0,0 +1,72 @@
++import { randomUUID } from 'node:crypto';
++import { mkdir, open, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
++import { join } from 'node:path';
++import type { DshDomainStartOptions } from './contract.js';
++import { DshDomainError } from './ipc.js';
++
++const owners = new Map<string, DataOwnership>();
++const homes = new Map<string, DataOwnership>();
++
++/** Reuse protection only: unrestricted trusted code can modify these metadata files. */
++export class DataOwnership {
++  private readonly token = randomUUID();
++  private quarantined = false;
++
++  private constructor(private readonly key: string, private readonly directory: string, private readonly options: DshDomainStartOptions) {}
++
++  static async acquire(options: DshDomainStartOptions): Promise<DataOwnership> {
++    await mkdir(options.dataDirectory, { recursive: true });
++    const directory = await realpath(options.dataDirectory);
++    const identity = options.workspace.workspaceIdentity?.trim() || options.workspace.workspacePath;
++    const key = JSON.stringify([options.domainId, identity]);
++    const prior = owners.get(key) ?? homes.get(directory);
++    if (prior) throw new DshDomainError(prior.quarantined ? 'DSH_DOMAIN_RESOURCE_QUARANTINED' : 'DSH_DOMAIN_CONFLICT', 'Previous native resources still own this domain or data');
++    const owner = new DataOwnership(key, directory, options);
++    owners.set(key, owner);
++    homes.set(directory, owner);
++    try {
++      const file = await open(owner.marker, 'wx', 0o600);
++      try { await file.writeFile(owner.record('active')); await file.sync(); }
++      finally { await file.close(); }
++      return owner;
++    } catch (error) {
++      // 已有记录即使 owner PID 消失也不能自动删除；未知后代资源必须 fail closed。
++      owner.forget();
++      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
++        throw new DshDomainError('DSH_DOMAIN_RESOURCE_QUARANTINED', 'Existing native ownership record requires verified recovery before data reuse');
++      }
++      throw error;
++    }
++  }
++
++  async release(): Promise<void> {
++    const record = JSON.parse(await readFile(this.marker, 'utf8')) as { token?: string };
++    if (record.token !== this.token) throw new DshDomainError('DSH_DOMAIN_RESOURCE_QUARANTINED', 'Native ownership metadata changed; data remains quarantined');
++    await unlink(this.marker);
++    this.forget();
++  }
++
++  async quarantine(reason: string): Promise<void> {
++    this.quarantined = true;
++    const temporary = `${this.marker}.${this.token}.tmp`;
++    try {
++      await writeFile(temporary, this.record('quarantined', reason), { flag: 'wx', mode: 0o600 });
++      await rename(temporary, this.marker);
++    } finally { await unlink(temporary).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }); }
++  }
++
++  private get marker(): string { return join(this.directory, '.xbuild-domain-owner.json'); }
++
++  private record(state: string, reason?: string): string {
++    return JSON.stringify({
++      token: this.token, state, domainId: this.options.domainId,
++      generation: this.options.generation, ownerPid: process.pid,
++      ...(reason === undefined ? {} : { reason }),
++    });
++  }
++
++  private forget(): void {
++    if (owners.get(this.key) === this) owners.delete(this.key);
++    if (homes.get(this.directory) === this) homes.delete(this.directory);
++  }
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/process-lifetime.ts b/apps/zcode-cli/packages/dsh-runtime/src/process-lifetime.ts
+new file mode 100644
+index 00000000..5ddc12ec
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/process-lifetime.ts
+@@ -0,0 +1,110 @@
++import { execFile, type ChildProcess } from 'node:child_process';
++import { setTimeout as delay } from 'node:timers/promises';
++import { promisify } from 'node:util';
++import { DshDomainError } from './ipc.js';
++
++const execute = promisify(execFile);
++export const PROCESS_VERIFICATION_MS = 5000;
++interface ProcessIdentity { pid: number; parent: number; group: number; start: string; state: string }
++export interface ProcessRelease { verified: boolean; escapedIntervention: boolean; diagnostic?: string }
++
++export function assertProcessLifetimePlatform(platform: string = process.platform): void {
++  if (platform !== 'darwin' && platform !== 'linux') {
++    throw new DshDomainError('DSH_DOMAIN_PLATFORM_UNSUPPORTED', `Native process ownership is unsupported on ${platform}; Windows requires an implemented Job Object lifetime adapter`);
++  }
++}
++
++async function processes(): Promise<ProcessIdentity[]> {
++  const { stdout } = await execute('/bin/ps', ['-axo', 'pid=,ppid=,pgid=,stat=,lstart='], {
++    env: { LC_ALL: 'C' }, maxBuffer: 8 * 1024 * 1024, timeout: PROCESS_VERIFICATION_MS,
++  });
++  return stdout.trim().split('\n').filter(Boolean).map(line => {
++    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line);
++    if (!match) throw new Error('Platform process identity output could not be validated');
++    return { pid: Number(match[1]), parent: Number(match[2]), group: Number(match[3]), state: match[4]!, start: match[5]! };
++  });
++}
++
++/** Observed POSIX resources, not containment of arbitrary detached/native code. */
++export class ProcessLifetime {
++  private readonly identities = new Map<number, ProcessIdentity>();
++  private observation: Promise<ProcessIdentity[]> = Promise.resolve([]);
++  private rootIdentity?: ProcessIdentity;
++  private observationFailure?: Error;
++  private termination?: Promise<void>;
++
++  constructor(private readonly child: ChildProcess) {}
++
++  async observe(): Promise<ProcessIdentity[]> {
++    const task = this.observation.catch(() => []).then(async () => {
++      const rows = await processes();
++      const root = rows.find(row => row.pid === this.child.pid);
++      if (!this.rootIdentity && root) {
++        if (root.group !== root.pid) throw new Error('Worker did not acquire its dedicated process group');
++        this.rootIdentity = root;
++        this.identities.set(root.pid, root);
++      }
++      const live = new Map(rows.map(row => [row.pid, row]));
++      let changed = true;
++      while (changed) {
++        changed = false;
++        for (const row of rows) {
++          if (this.identities.has(row.pid)) continue;
++          const parent = this.identities.get(row.parent);
++          const currentParent = live.get(row.parent);
++          const descended = parent && currentParent?.start === parent.start;
++          const grouped = this.rootIdentity && live.get(this.rootIdentity.pid)?.start === this.rootIdentity.start && row.group === this.rootIdentity.group;
++          if (descended || grouped) { this.identities.set(row.pid, row); changed = true; }
++        }
++      }
++      return rows;
++    });
++    this.observation = task;
++    try { return await task; }
++    catch (error) { this.observationFailure ??= error instanceof Error ? error : new Error(String(error)); throw error; }
++  }
++
++  terminate(): Promise<void> {
++    this.termination ??= (async () => {
++      try { await this.observe(); } catch { /* Root is still ours; unknown descendants remain quarantined. */ }
++      this.child.kill('SIGKILL');
++    })();
++    return this.termination;
++  }
++
++  async release(): Promise<ProcessRelease> {
++    const deadline = Date.now() + PROCESS_VERIFICATION_MS;
++    let escapedIntervention = false;
++    try {
++      while (true) {
++        const rows = await this.observe();
++        const remaining = rows.filter(row => {
++          const owned = this.identities.get(row.pid);
++          return owned?.start === row.start;
++        });
++        if (remaining.length === 0) {
++          if (rows.some(row => row.group === this.rootIdentity?.group)) {
++            return { verified: false, escapedIntervention, diagnostic: 'Worker group still contains processes without verified creation identities' };
++          }
++          return { verified: !this.observationFailure && (this.rootIdentity !== undefined || this.child.pid === undefined), escapedIntervention,
++            ...(this.observationFailure ? { diagnostic: this.observationFailure.message } : {}) };
++        }
++        if (Date.now() >= deadline) return { verified: false, escapedIntervention, diagnostic: 'Observed native resources did not disappear before cleanup verification bound' };
++        if (this.rootIdentity && remaining.some(row => row.group === this.rootIdentity!.group)) {
++          // 已验证成员证明组仍由本次启动持有；组信号同时终止尚未出现在快照中的普通 fork。
++          try { process.kill(-this.rootIdentity.group, 'SIGKILL'); }
++          catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
++        }
++        for (const row of remaining) {
++          if (row.group !== this.rootIdentity?.group) escapedIntervention = true;
++          // start identity 防止仅按已复用 PID 杀进程；ESRCH 只意味着等待下一次实际观测确认。
++          try { process.kill(row.pid, 'SIGKILL'); }
++          catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
++        }
++        await delay(20);
++      }
++    } catch (error) {
++      return { verified: false, escapedIntervention, diagnostic: error instanceof Error ? error.message : String(error) };
++    }
++  }
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/supervisor.ts b/apps/zcode-cli/packages/dsh-runtime/src/supervisor.ts
+new file mode 100644
+index 00000000..a855ed2a
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/supervisor.ts
+@@ -0,0 +1,331 @@
++import { spawn, type ChildProcess } from 'node:child_process';
++import { mkdir } from 'node:fs/promises';
++import { isAbsolute, join } from 'node:path';
++import { fileURLToPath } from 'node:url';
++import type { DshDomain, DshDomainEvent, DshDomainInfo, DshDomainRequest, DshDomainStartOptions, DshInvocation, DshInvocationOptions, DshJson } from './contract.js';
++import {
++  childMessageSchema, DshDomainError, fromWire, parseFrame, PROTOCOL_VERSION,
++  requestSchema, SHUTDOWN_TIMEOUT_MS, STARTUP_TIMEOUT_MS, workerOptionsSchema,
++  type ChildMessage, type ParentMessage, type WorkerOptions,
++} from './ipc.js';
++import { DataOwnership } from './ownership.js';
++import { assertProcessLifetimePlatform, ProcessLifetime, PROCESS_VERIFICATION_MS } from './process-lifetime.js';
++
++interface Pending {
++  resolve(value: DshJson): void;
++  reject(error: Error): void;
++  release(): void;
++  signal?: AbortSignal;
++  onHostRequest?: DshDomainStartOptions['onHostRequest'];
++  settled: ReturnType<typeof deferred<void>>;
++}
++const BLOCKED_ENVIRONMENT = /^(NODE_OPTIONS|NODE_PATH|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|DYLD_.*)$/i;
++const LOG_CHUNK_BYTES = 16 * 1024;
++
++function deferred<T>() {
++  let resolve!: (value: T) => void;
++  let reject!: (error: Error) => void;
++  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
++  return { promise, resolve, reject };
++}
++
++/** An approved Profile is the configuration; there is no implicit default bundle. */
++export async function startDshDomain(options: DshDomainStartOptions): Promise<DshDomain> {
++  const { domainId, revision, generation, workspace, profileDirectory, installationAnchor, dataDirectory, environment } = options;
++  const prepared = parseFrame(workerOptionsSchema, { domainId, revision, generation, workspace, profileDirectory, installationAnchor, dataDirectory, environment });
++  if (prepared === undefined || [workspace.workspacePath, profileDirectory, installationAnchor, dataDirectory].some(path => !isAbsolute(path))) {
++    throw new DshDomainError('DSH_DOMAIN_INVALID_OPTIONS', 'Domain identity and absolute approved paths are required');
++  }
++  for (const budget of [options.startupTimeoutMs, options.shutdownTimeoutMs]) {
++    if (budget !== undefined && (!Number.isSafeInteger(budget) || budget <= 0)) {
++      throw new DshDomainError('DSH_DOMAIN_INVALID_OPTIONS', 'Liveness bounds must be positive safe integers');
++    }
++  }
++  assertProcessLifetimePlatform();
++  const ownership = await DataOwnership.acquire(options);
++  let domain: Supervisor | undefined;
++  try {
++    const userHome = join(dataDirectory, 'home');
++    const temporary = join(dataDirectory, 'tmp');
++    await Promise.all([mkdir(dataDirectory, { recursive: true }), mkdir(userHome, { recursive: true }), mkdir(temporary, { recursive: true })]);
++    const env = Object.fromEntries(Object.entries(environment).filter(([key]) => !BLOCKED_ENVIRONMENT.test(key)));
++    Object.assign(env, { DSH_HOME: dataDirectory, HOME: userHome, USERPROFILE: userHome, TMPDIR: temporary, TMP: temporary, TEMP: temporary });
++    // 不继承父 execArgv / NODE_OPTIONS；插件的 stdout/stderr 和专用 ipc fd 必须物理分离。
++    const args = options.runner?.argsPrefix ?? [fileURLToPath(new URL('./worker-entry.js', import.meta.url))];
++    const child = spawn(options.runner?.executable ?? process.execPath, args, {
++      cwd: workspace.workspacePath, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], serialization: 'json', windowsHide: true, detached: true,
++    });
++    domain = new Supervisor(child, prepared, options, ownership);
++    await domain.start();
++    return domain;
++  } catch (error) { if (!domain) await ownership.release(); throw error; }
++}
++
++class Supervisor implements DshDomain {
++  private readonly current: DshDomainInfo;
++  private readonly listeners = new Set<(event: DshDomainEvent) => void>();
++  private readonly pending = new Map<number, Pending>();
++  private readonly streams = new Map<number, { streamId: string; peerId?: string }>();
++  private readonly hostRequests = new Map<number, AbortController>();
++  private readonly ready = deferred<void>();
++  private readonly exited = deferred<void>();
++  private readonly envelope;
++  private requestSequence = 0;
++  private eventSequence = 0;
++  private nativeEventSequence = 0;
++  private stopTask?: Promise<void>;
++  private failure?: DshDomainError;
++  private cleanupConfirmed = false;
++  private startupCleanupConfirmed = false;
++  private didExit = false;
++  private startupTimer?: ReturnType<typeof setTimeout>;
++  private shutdownTimer?: ReturnType<typeof setTimeout>;
++  private readonly processLifetime: ProcessLifetime;
++
++  constructor(private readonly child: ChildProcess, private readonly options: WorkerOptions, private readonly hooks: DshDomainStartOptions, private readonly ownership: DataOwnership) {
++    this.processLifetime = new ProcessLifetime(child);
++    this.envelope = { protocolVersion: PROTOCOL_VERSION, domainId: options.domainId, generation: options.generation } as const;
++    this.current = { domainId: options.domainId, revision: options.revision, generation: options.generation, workspace: { ...options.workspace }, state: 'starting', pid: child.pid, runtimeVersion: '' };
++    child.on('message', this.onMessage);
++    child.once('error', error => { this.fail(new DshDomainError('DSH_DOMAIN_STARTUP_FAILED', 'Worker process could not start', { cause: error })); });
++    child.once('exit', (code, signal) => { void this.onExit(code, signal); });
++    // ENOENT spawn emits close without exit.
++    child.once('close', () => { if (!this.didExit) void this.onExit(null, null); });
++    child.stdout?.on('data', (chunk: Buffer) => this.log('stdout', chunk));
++    child.stderr?.on('data', (chunk: Buffer) => this.log('stderr', chunk));
++  }
++
++  get info(): DshDomainInfo { return { ...this.current, workspace: { ...this.current.workspace } }; }
++
++  async start(): Promise<void> {
++    this.startupTimer = setTimeout(() => this.fail(new DshDomainError('DSH_DOMAIN_STARTUP_TIMEOUT', 'Native domain startup timed out')), this.hooks.startupTimeoutMs ?? STARTUP_TIMEOUT_MS);
++    this.send({ ...this.envelope, type: 'init', options: this.options });
++    try { await this.ready.promise; }
++    catch (error) {
++      await this.processLifetime.terminate();
++      await this.exited.promise;
++      throw error;
++    } finally { clearTimeout(this.startupTimer); }
++  }
++
++  request(request: DshDomainRequest, options: DshInvocationOptions = {}): Promise<DshJson> {
++    return this.invoke(request, options).result;
++  }
++
++  invoke(request: DshDomainRequest, options: DshInvocationOptions = {}): DshInvocation {
++    const rejected = (error: DshDomainError): DshInvocation => {
++      const result = Promise.reject<DshJson>(error);
++      const settled = Promise.reject<void>(error);
++      void settled.catch(() => {});
++      return { result, settled, cancel() {} };
++    };
++    if (this.current.state !== 'running') return rejected(this.failure ?? new DshDomainError('DSH_DOMAIN_STOPPED', 'Domain is not accepting work'));
++    const parsed = parseFrame(requestSchema, request);
++    if (parsed === undefined) return rejected(new DshDomainError('DSH_DOMAIN_PROTOCOL_ERROR', 'Invalid domain request'));
++    if (options.signal?.aborted) return rejected(new DshDomainError('DSH_DOMAIN_CANCELLED', 'Domain request was cancelled'));
++    const requestId = ++this.requestSequence;
++    const result = deferred<DshJson>();
++    const settled = deferred<void>();
++    void settled.promise.catch(() => {});
++    const controller = new AbortController();
++    const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
++    const cancelled = () => {
++      this.send({ ...this.envelope, type: 'cancel', requestId });
++      result.reject(new DshDomainError('DSH_DOMAIN_CANCELLED', 'Domain request was cancelled'));
++      // 回执不撤销 invocation owner；只在 worker 原生清理后释放 signal 和审批关联。
++    };
++    const releaseSignal = () => signal.removeEventListener('abort', cancelled);
++    const pending: Pending = { resolve: result.resolve, reject: result.reject, release: releaseSignal, signal, settled, onHostRequest: options.onHostRequest ?? this.hooks.onHostRequest };
++    this.pending.set(requestId, pending);
++    signal.addEventListener('abort', cancelled, { once: true });
++    this.send({ ...this.envelope, type: 'request', requestId, request: parsed });
++    return { result: result.promise, settled: settled.promise, cancel: () => controller.abort() };
++  }
++
++  subscribe(listener: (event: DshDomainEvent) => void): () => void {
++    this.listeners.add(listener);
++    return () => { this.listeners.delete(listener); };
++  }
++
++  stop(): Promise<void> {
++    this.stopTask ??= this.performStop();
++    return this.stopTask;
++  }
++
++  private async performStop(): Promise<void> {
++    if (this.didExit) { await this.exited.promise; if (this.failure) throw this.failure; return; }
++    this.current.state = 'stopping';
++    const stopped = new DshDomainError('DSH_DOMAIN_STOPPED', 'Domain is stopping');
++    for (const [requestId, pending] of this.pending) {
++      this.send({ ...this.envelope, type: 'cancel', requestId });
++      pending.reject(stopped);
++    }
++    for (const controller of this.hostRequests.values()) controller.abort(stopped);
++    try { await this.processLifetime.observe(); }
++    catch (error) { this.fail(new DshDomainError('DSH_DOMAIN_RESOURCE_QUARANTINED', 'Native resources could not be observed before shutdown', { cause: error })); }
++    this.send({ ...this.envelope, type: 'stop' });
++    const timer = setTimeout(() => {
++      this.failure = new DshDomainError('DSH_DOMAIN_SHUTDOWN_TIMEOUT', 'Native cleanup did not confirm before the shutdown bound');
++      void this.processLifetime.terminate();
++    }, this.hooks.shutdownTimeoutMs ?? SHUTDOWN_TIMEOUT_MS);
++    this.shutdownTimer = timer;
++    try { await this.exited.promise; }
++    finally { clearTimeout(timer); }
++    if (this.failure) throw this.failure;
++  }
++
++  private onMessage = (value: unknown): void => {
++    const message = parseFrame(childMessageSchema, value);
++    if (!message || message.domainId !== this.options.domainId || message.generation !== this.options.generation || this.didExit) return;
++    switch (message.type) {
++      case 'ready':
++        if (this.current.state !== 'starting') return;
++        this.current.runtimeVersion = message.runtimeVersion;
++        void this.processLifetime.observe().then(() => {
++          if (this.current.state !== 'starting' || this.failure || this.didExit) return;
++          this.current.state = 'running';
++          this.ready.resolve();
++        }).catch(error => { this.fail(new DshDomainError('DSH_DOMAIN_RESOURCE_QUARANTINED', 'Native process ownership could not be verified at startup', { cause: error })); });
++        return;
++      case 'failed':
++        if (this.current.state === 'starting') this.startupCleanupConfirmed = message.cleanupComplete;
++        this.fail(fromWire(message.error, this.current.state === 'starting' ? 'DSH_DOMAIN_STARTUP_FAILED' : 'DSH_DOMAIN_SHUTDOWN_FAILED'));
++        return;
++      case 'stopped':
++        if (this.current.state === 'stopping') {
++          this.cleanupConfirmed = true;
++          // native disposer 已明确结算；随后等待的是平台资源观测，不再冒充 native cleanup 超时。
++          clearTimeout(this.shutdownTimer);
++          this.shutdownTimer = setTimeout(() => {
++            this.fail(new DshDomainError('DSH_DOMAIN_RESOURCE_QUARANTINED', 'Worker exit after native cleanup could not be verified'));
++          }, PROCESS_VERIFICATION_MS);
++          void this.processLifetime.observe().then(() => { this.send({ ...this.envelope, type: 'exit' }); })
++            .catch(error => { this.fail(new DshDomainError('DSH_DOMAIN_RESOURCE_QUARANTINED', 'Native resources could not be observed after cleanup', { cause: error })); });
++        }
++        return;
++      case 'result': case 'error': {
++        const pending = this.pending.get(message.requestId);
++        if (!pending) return;
++        if (message.type === 'error') { pending.reject(fromWire(message.error, 'DSH_DOMAIN_REQUEST_FAILED')); return; }
++        const result = message.result;
++        if (result !== null && typeof result === 'object' && !Array.isArray(result) && typeof result.streamId === 'string') {
++          this.streams.set(message.requestId, { streamId: result.streamId, ...(typeof result.peerId === 'string' ? { peerId: result.peerId } : {}) });
++        }
++        pending.resolve(result);
++        return;
++      }
++      case 'settled': {
++        const admission = this.pending.get(message.requestId);
++        if (admission) {
++          admission.release();
++          admission.settled.resolve();
++          this.pending.delete(message.requestId);
++          this.streams.delete(message.requestId);
++        }
++        return;
++      }
++      case 'event': this.onEvent(message); return;
++      case 'host-request': void this.answerHost(message); return;
++      case 'host-cancel': this.hostRequests.get(message.hostRequestId)?.abort(); this.hostRequests.delete(message.hostRequestId); return;
++    }
++  };
++
++  private onEvent(message: Extract<ChildMessage, { type: 'event' }>): void {
++    if (message.eventSeq <= this.nativeEventSequence) return;
++    if (message.kind === 'stream') {
++      const payload = message.payload;
++      if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return;
++      const stream = [...this.streams.entries()].find(([, record]) => record.streamId === payload.streamId && record.peerId === payload.peerId);
++      if (!stream) return;
++      if (payload.event === 'end' || payload.event === 'error') {
++        this.streams.delete(stream[0]);
++      }
++    }
++    this.nativeEventSequence = message.eventSeq;
++    this.emit(message.kind, message.payload);
++  }
++
++  private async answerHost(message: Extract<ChildMessage, { type: 'host-request' }>): Promise<void> {
++    const admission = this.pending.get(message.requestId);
++    if (!admission || admission.signal?.aborted || this.current.state !== 'running' || this.hostRequests.has(message.hostRequestId)) return;
++    const controller = new AbortController();
++    const signal = admission.signal ? AbortSignal.any([admission.signal, controller.signal]) : controller.signal;
++    this.hostRequests.set(message.hostRequestId, controller);
++    try {
++      if (!admission.onHostRequest) throw new Error('No host interaction handler is registered');
++      const result = await admission.onHostRequest(message.method, message.params, { signal });
++      if (!signal.aborted && !this.didExit) this.send({ ...this.envelope, type: 'host-result', hostRequestId: message.hostRequestId, result });
++    } catch (error) {
++      if (!signal.aborted && !this.didExit) this.send({ ...this.envelope, type: 'host-error', hostRequestId: message.hostRequestId, error: { code: 'DSH_DOMAIN_REQUEST_FAILED', message: error instanceof Error ? error.message : String(error) } });
++    } finally { this.hostRequests.delete(message.hostRequestId); }
++  }
++
++  private send(message: ParentMessage): void {
++    if (this.didExit || !this.child.connected) return;
++    try {
++      this.child.send(message, error => { if (error && !this.didExit) this.fail(new DshDomainError('DSH_DOMAIN_PROTOCOL_ERROR', 'Worker IPC send failed', { cause: error })); });
++    } catch (error) { this.fail(new DshDomainError('DSH_DOMAIN_PROTOCOL_ERROR', 'Worker IPC send failed', { cause: error })); }
++  }
++
++  private fail(error: DshDomainError): void {
++    this.failure ??= error;
++    this.ready.reject(error);
++    for (const pending of this.pending.values()) { pending.reject(error); pending.settled.reject(error); pending.release(); }
++    this.pending.clear();
++    if (this.current.state !== 'starting' && this.current.state !== 'stopping') this.current.state = 'failed';
++    if (!this.didExit) void this.processLifetime.terminate();
++  }
++
++  private async onExit(code: number | null, signal: NodeJS.Signals | null): Promise<void> {
++    this.didExit = true;
++    clearTimeout(this.startupTimer);
++    clearTimeout(this.shutdownTimer);
++    const acknowledged = this.current.state === 'stopping' && this.cleanupConfirmed && code === 0;
++    // PID 退出即关闭 admission；平台确认仍在异步进行，不能在这个窗口接受无法执行的新调用。
++    this.current.state = acknowledged ? 'stopping' : 'failed';
++    if (!acknowledged) this.failure ??= new DshDomainError('DSH_DOMAIN_EXITED', 'Native domain process exited without confirmed cleanup', undefined, { code, signal });
++    const resources = await this.processLifetime.release();
++    const releasable = (acknowledged || this.startupCleanupConfirmed || this.child.pid === undefined) && resources.verified && !resources.escapedIntervention;
++    let quarantineReason = resources.diagnostic ?? (resources.escapedIntervention ? 'Detached native descendant remained after native cleanup' : 'Native exit did not prove release of unknown escaped resources');
++    try {
++      if (releasable) await this.ownership.release();
++      else await this.ownership.quarantine(quarantineReason);
++    } catch (error) {
++      quarantineReason = `Native resource ownership could not be released: ${error instanceof Error ? error.message : String(error)}`;
++      try { await this.ownership.quarantine(quarantineReason); } catch { /* Existing active record still blocks data reuse. */ }
++      this.failure ??= new DshDomainError('DSH_DOMAIN_RESOURCE_QUARANTINED', quarantineReason);
++    }
++    const clean = acknowledged && releasable;
++    this.current.state = clean && !this.failure ? 'stopped' : 'failed';
++    if (!clean) this.failure ??= new DshDomainError(acknowledged ? 'DSH_DOMAIN_RESOURCE_QUARANTINED' : 'DSH_DOMAIN_EXITED', quarantineReason, undefined, { code, signal });
++    if (!releasable && this.failure) {
++      this.failure = new DshDomainError(this.failure.code, this.failure.message, { cause: this.failure }, { resourceRelease: 'quarantined', reason: quarantineReason });
++    }
++    const terminal = this.failure ?? new DshDomainError('DSH_DOMAIN_STOPPED', 'Domain stopped');
++    this.ready.reject(terminal);
++    for (const pending of this.pending.values()) { pending.reject(terminal); pending.settled.reject(terminal); pending.release(); }
++    this.pending.clear();
++    for (const stream of this.streams.values()) {
++      this.emit('stream', stream.peerId === undefined
++        ? { streamId: stream.streamId, event: 'error', error: terminal.message }
++        : { peerId: stream.peerId, streamId: stream.streamId, event: 'error', error: { code: terminal.code, message: terminal.message, details: {} } });
++    }
++    this.streams.clear();
++    for (const controller of this.hostRequests.values()) controller.abort(terminal);
++    this.hostRequests.clear();
++    this.emit('exit', { code, signal, clean });
++    this.child.off('message', this.onMessage);
++    this.child.stdout?.destroy();
++    this.child.stderr?.destroy();
++    this.exited.resolve();
++  }
++
++  private log(source: string, chunk: Buffer): void {
++    for (let start = 0; start < chunk.length; start += LOG_CHUNK_BYTES) this.emit('log', { source, text: chunk.subarray(start, start + LOG_CHUNK_BYTES).toString('utf8') });
++  }
++
++  private emit(kind: DshDomainEvent['kind'], payload: DshJson): void {
++    const event: DshDomainEvent = { domainId: this.options.domainId, generation: this.options.generation, sequence: ++this.eventSequence, kind, payload };
++    for (const listener of this.listeners) { try { listener(event); } catch { /* A subscriber does not own domain admission or transport. */ } }
++  }
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/uplink.ts b/apps/zcode-cli/packages/dsh-runtime/src/uplink.ts
+new file mode 100644
+index 00000000..866e48c2
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/uplink.ts
+@@ -0,0 +1,69 @@
++import { TypertGatewayError } from '@deepseek-ai/dsh-api-gateway';
++import type { DshJson } from './contract.js';
++
++const MAX_UPLINK_BYTES = 262_144;
++
++/** One bounded carrier inbox; the native Gateway remains the value decoder. */
++export class Uplink implements AsyncIterable<DshJson | undefined>, AsyncIterator<DshJson | undefined> {
++  private readonly values: { value: DshJson | undefined; bytes: number }[] = [];
++  private bytes = 0;
++  private ended = false;
++  private closed = false;
++  private reader?: { resolve(value: IteratorResult<DshJson | undefined>): void; reject(error: unknown): void };
++  private readonly abort = () => {
++    this.reader?.reject(this.signal.reason);
++    this.reader = undefined;
++    this.release();
++  };
++
++  constructor(private readonly endpoint: string, private readonly signal: AbortSignal, private readonly cancel: (error: Error) => void) {
++    signal.addEventListener('abort', this.abort, { once: true });
++  }
++
++  push(value: DshJson | undefined, end = false): void {
++    this.signal.throwIfAborted();
++    if (this.closed) return;
++    if (this.ended) throw new Error('Native stream uplink is already half-closed');
++    const bytes = Buffer.byteLength(JSON.stringify(value === undefined ? {} : { value }));
++    if (this.bytes + bytes > MAX_UPLINK_BYTES) {
++      // 无消费者的 uplink 不能无限堆积；用原始 Remote failure 取消，保留 Gateway 的失败语义。
++      const error = new TypertGatewayError('gateway/uplink-overflow', this.endpoint, 'carrier uplink inbox overflow');
++      this.cancel(error);
++      throw error;
++    }
++    if (!end || value !== undefined) {
++      if (this.reader) {
++        this.reader.resolve({ value, done: false });
++        this.reader = undefined;
++      } else { this.values.push({ value, bytes }); this.bytes += bytes; }
++    }
++    if (end) {
++      this.ended = true;
++      if (this.reader) { this.reader.resolve({ value: undefined, done: true }); this.reader = undefined; }
++    }
++  }
++
++  [Symbol.asyncIterator](): AsyncIterator<DshJson | undefined> { return this; }
++
++  next(): Promise<IteratorResult<DshJson | undefined>> {
++    if (this.signal.aborted) return Promise.reject(this.signal.reason);
++    const next = this.values.shift();
++    if (next) { this.bytes -= next.bytes; return Promise.resolve({ value: next.value, done: false }); }
++    if (this.closed || this.ended) return Promise.resolve({ value: undefined, done: true });
++    return new Promise((resolve, reject) => { this.reader = { resolve, reject }; });
++  }
++
++  return(): Promise<IteratorResult<DshJson | undefined>> {
++    this.reader?.resolve({ value: undefined, done: true });
++    this.reader = undefined;
++    this.release();
++    return Promise.resolve({ value: undefined, done: true });
++  }
++
++  private release(): void {
++    this.closed = true;
++    this.values.length = 0;
++    this.bytes = 0;
++    this.signal.removeEventListener('abort', this.abort);
++  }
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/worker-entry.ts b/apps/zcode-cli/packages/dsh-runtime/src/worker-entry.ts
+new file mode 100644
+index 00000000..ca4a445e
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/worker-entry.ts
+@@ -0,0 +1,9 @@
++import { runDshDomainWorker } from './worker.js';
++
++try {
++  await runDshDomainWorker();
++  process.exit(0);
++} catch (error) {
++  process.stderr.write(`DSH worker failed: ${error instanceof Error ? error.message : String(error)}\n`);
++  process.exit(1);
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/src/worker.ts b/apps/zcode-cli/packages/dsh-runtime/src/worker.ts
+new file mode 100644
+index 00000000..4605eb38
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/src/worker.ts
+@@ -0,0 +1,242 @@
++import { AsyncLocalStorage } from 'node:async_hooks';
++import { randomUUID } from 'node:crypto';
++import { installFailLoud } from '@deepseek-ai/dsh-app-boot';
++import type { JsonRpcTransportPeer } from '@deepseek-ai/dsh-sdk-protocol';
++import type { DshJson } from './contract.js';
++import { NativeRuntime } from './native-runtime.js';
++import {
++  childMessageSchema, DshDomainError, jsonValue, parentMessageSchema, parseFrame,
++  PROTOCOL_VERSION, STREAM_CHUNK_BYTES, wireError,
++  type ChildMessage, type ParentMessage, type WorkerOptions,
++} from './ipc.js';
++
++interface ActiveRequest { controller: AbortController; task: Promise<void> }
++interface HostRequest {
++  resolve(result: DshJson): void;
++  reject(error: Error): void;
++  release(): void;
++}
++
++function completion<T>() {
++  let resolve!: (value: T) => void;
++  let reject!: (error: Error) => void;
++  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
++  return { promise, resolve, reject };
++}
++
++/** Entry for the built Node worker or the CLI's explicitly selected embedded worker. */
++export async function runDshDomainWorker(): Promise<void> {
++  if (!process.send || !process.connected) throw new DshDomainError('DSH_DOMAIN_PROTOCOL_ERROR', 'DSH worker requires an independent Node IPC channel');
++  const lifetime = completion<void>();
++  const invocation = new AsyncLocalStorage<number>();
++  const requests = new Map<number, ActiveRequest>();
++  const hostRequests = new Map<number, HostRequest>();
++  let options: WorkerOptions | undefined;
++  let runtime: NativeRuntime | undefined;
++  let startup: Promise<void> | undefined;
++  let shutdown: Promise<void> | undefined;
++  let eventSequence = 0;
++  let hostSequence = 0;
++  let lastRequestId = 0;
++  let closing = false;
++  let terminalError: Error | undefined;
++  const envelope = () => ({ protocolVersion: PROTOCOL_VERSION, domainId: options!.domainId, generation: options!.generation } as const);
++
++  const send = async (message: ChildMessage): Promise<void> => {
++    if (!parseFrame(childMessageSchema, message)) throw new DshDomainError('DSH_DOMAIN_PROTOCOL_ERROR', 'Worker produced an invalid or oversized IPC frame');
++    if (!process.connected) throw new DshDomainError('DSH_DOMAIN_EXITED', 'Domain owner disconnected');
++    await new Promise<void>((resolve, reject) => { process.send!(message, error => { if (error) reject(error); else resolve(); }); });
++  };
++  const event = (kind: 'notification' | 'stream', payload: DshJson): Promise<void> =>
++    send({ ...envelope(), type: 'event', eventSeq: ++eventSequence, kind, payload });
++
++  const transport: JsonRpcTransportPeer = {
++    async request(method, params, signal) {
++      if (closing || signal?.aborted) throw new DshDomainError('DSH_DOMAIN_CANCELLED', 'Host interaction cancelled');
++      const requestId = invocation.getStore();
++      if (requestId === undefined) throw new DshDomainError('DSH_DOMAIN_PROTOCOL_ERROR', 'Host interaction has no admitted SDK invocation');
++      const hostRequestId = ++hostSequence;
++      const result = completion<DshJson>();
++      const cancel = () => {
++        hostRequests.delete(hostRequestId);
++        result.reject(new DshDomainError('DSH_DOMAIN_CANCELLED', 'Host interaction cancelled'));
++        void send({ ...envelope(), type: 'host-cancel', hostRequestId }).catch(() => {});
++      };
++      const release = () => signal?.removeEventListener('abort', cancel);
++      hostRequests.set(hostRequestId, { resolve: result.resolve, reject: result.reject, release });
++      signal?.addEventListener('abort', cancel, { once: true });
++      try {
++        await send({ ...envelope(), type: 'host-request', requestId, hostRequestId, method, params: jsonValue(params) });
++        return await result.promise;
++      } finally { release(); hostRequests.delete(hostRequestId); }
++    },
++    notify(method, params) {
++      if (closing) return;
++      void event('notification', jsonValue({ jsonrpc: '2.0', method, ...(params === undefined ? {} : { params }) })).catch(error => { void fail(error); });
++    },
++  };
++
++  const dispose = (): Promise<void> => {
++    shutdown ??= (async () => {
++      closing = true;
++      for (const request of requests.values()) request.controller.abort();
++      runtime?.cancelAll();
++      for (const pending of hostRequests.values()) { pending.release(); pending.reject(new DshDomainError('DSH_DOMAIN_STOPPED', 'Domain is stopping')); }
++      hostRequests.clear();
++      // boot 和原生请求都必须真实结算；仅 supervisor 的 liveness budget 可以终止失联进程。
++      await startup?.catch(() => {});
++      await Promise.allSettled([...requests.values()].map(request => request.task));
++      await runtime?.close();
++      invocation.disable();
++    })();
++    return shutdown;
++  };
++
++  const fail = async (error: unknown): Promise<void> => {
++    let cleanupComplete = true;
++    try { await dispose(); }
++    catch (cleanupError) { cleanupComplete = false; error = new AggregateError([error, cleanupError], 'Domain startup or request failure and cleanup failed'); }
++    terminalError = error instanceof Error ? error : new Error(String(error));
++    if (options && process.connected) {
++      try { await send({ ...envelope(), type: 'failed', error: wireError(error, 'DSH_DOMAIN_STARTUP_FAILED'), cleanupComplete }); return; }
++      catch { /* The disconnected parent owns the remaining exit failure. */ }
++    }
++    lifetime.reject(terminalError);
++  };
++
++  const execute = async (message: Extract<ParentMessage, { type: 'request' }>, controller: AbortController): Promise<void> => {
++    const signal = controller.signal;
++    const request = message.request;
++    let continuation: Promise<void> | undefined;
++    try {
++      signal.throwIfAborted();
++      let result: DshJson;
++      if (request.kind === 'sdk') result = await runtime!.sdkRequest(request.method, request.params, signal, completion => { continuation = completion; });
++      else if (request.kind === 'plugins') result = runtime!.plugins();
++      else if (request.kind === 'client-graph') result = runtime!.graph();
++      else if (request.kind === 'peer-open') result = runtime!.openPeer(request.peerId, request.interactions);
++      else if (request.kind === 'peer-close') result = await runtime!.closePeer(request.peerId);
++      else if (request.kind === 'stream-uplink') result = runtime!.uplink(request);
++      else if (request.kind === 'remote-stream') {
++        const metadata = { peerId: request.peerId, streamId: request.streamId };
++        let close: (() => Promise<void>) | undefined;
++        try {
++          const stream = await runtime!.openRemoteStream(request, signal);
++          close = stream.close;
++          // 注册与回执先于首次 next()；完整 native iterator 是这个 invocation 的结算边界。
++          await send({ ...envelope(), type: 'result', requestId: message.requestId, result: metadata });
++          for await (const value of stream.values) {
++            await event('stream', { ...metadata, event: 'data', ...(value === undefined ? {} : { value: jsonValue(value) }) });
++          }
++          await event('stream', { ...metadata, event: 'end' });
++        } catch (error) {
++          // admission 尚未成功时只拒绝新 request；同 Peer 的旧 stream 不能收到伪造终态。
++          if (!close) throw error;
++          await event('stream', { ...metadata, event: 'error', error: runtime!.remoteFailure(error) });
++        } finally { await close?.(); }
++        return;
++      }
++      else {
++        const response = await runtime!.fetch(request, signal);
++        const headers: Record<string, string> = {};
++        response.headers.forEach((value, name) => { headers[name] = value; });
++        const metadata = { status: response.status, statusText: response.statusText, headers };
++        if (!response.body) result = { ...metadata, bodyBase64: '' };
++        else {
++          const streamId = randomUUID();
++          const reader = response.body.getReader();
++          const cancel = () => { void reader.cancel(signal.reason).catch(() => {}); };
++          signal.addEventListener('abort', cancel, { once: true });
++          try {
++            // header ack 先入 IPC，再读取 stream；父方可按同一 request 注册 streamId，不丢首 chunk。
++            await send({ ...envelope(), type: 'result', requestId: message.requestId, result: { ...metadata, streamId } });
++            while (true) {
++              signal.throwIfAborted();
++              const next = await reader.read();
++              signal.throwIfAborted();
++              if (next.done) break;
++              for (let offset = 0; offset < next.value.byteLength; offset += STREAM_CHUNK_BYTES) {
++                const bytes = next.value.subarray(offset, offset + STREAM_CHUNK_BYTES);
++                await event('stream', { streamId, event: 'chunk', chunkBase64: Buffer.from(bytes).toString('base64') });
++              }
++            }
++            await event('stream', { streamId, event: 'end' });
++          } catch (error) {
++            await reader.cancel(error).catch(() => {});
++            await event('stream', { streamId, event: 'error', error: error instanceof Error ? error.message : String(error) });
++          } finally { signal.removeEventListener('abort', cancel); reader.releaseLock(); }
++          return;
++        }
++      }
++      await send({ ...envelope(), type: 'result', requestId: message.requestId, result });
++      await continuation;
++    } catch (error) {
++      await send({ ...envelope(), type: 'error', requestId: message.requestId, error: wireError(error, signal.aborted ? 'DSH_DOMAIN_CANCELLED' : 'DSH_DOMAIN_REQUEST_FAILED') });
++      await continuation?.catch(() => {});
++    } finally {
++      requests.delete(message.requestId);
++      if (process.connected) await send({ ...envelope(), type: 'settled', requestId: message.requestId });
++    }
++  };
++
++  const receive = (value: unknown): void => {
++    const message = parseFrame(parentMessageSchema, value);
++    if (!message) return;
++    if (message.type === 'init') {
++      if (options || message.options.domainId !== message.domainId || message.options.generation !== message.generation) return;
++      options = message.options;
++      runtime = new NativeRuntime(options, transport);
++      startup = runtime.start();
++      void startup.then(async () => { if (!closing) await send({ ...envelope(), type: 'ready', runtimeVersion: runtime!.runtimeVersion }); }).catch(error => { void fail(error); });
++      return;
++    }
++    if (!options || message.domainId !== options.domainId || message.generation !== options.generation) return;
++    switch (message.type) {
++      case 'request': {
++        if (closing || !runtime || !startup || message.requestId <= lastRequestId) return;
++        lastRequestId = message.requestId;
++        const controller = new AbortController();
++        const task = invocation.run(message.requestId, async () => { await startup; await execute(message, controller); });
++        requests.set(message.requestId, { controller, task });
++        void task.catch(error => { void fail(error); });
++        return;
++      }
++      case 'cancel':
++        requests.get(message.requestId)?.controller.abort(new DshDomainError('DSH_DOMAIN_CANCELLED', 'Owner cancelled domain request')); return;
++      case 'stop':
++        if (closing) return;
++        // 保留 worker 父身份直到 supervisor 完成实际资源观测；IPC 回执不是资源释放证明。
++        void dispose().then(async () => { await send({ ...envelope(), type: 'stopped' }); }).catch(error => { void fail(error); });
++        return;
++      case 'exit':
++        if (!closing || !shutdown) return;
++        if (terminalError) lifetime.reject(terminalError);
++        else lifetime.resolve();
++        return;
++      case 'host-result': case 'host-error': {
++        const pending = hostRequests.get(message.hostRequestId);
++        if (!pending) return;
++        hostRequests.delete(message.hostRequestId);
++        pending.release();
++        if (message.type === 'host-result') pending.resolve(message.result);
++        else pending.reject(new DshDomainError('DSH_DOMAIN_REQUEST_FAILED', message.error.message));
++        return;
++      }
++    }
++  };
++  const disconnected = () => { void dispose().then(() => lifetime.reject(new DshDomainError('DSH_DOMAIN_EXITED', 'Domain owner disconnected')), error => lifetime.reject(error)); };
++  const interrupted = () => { void dispose().then(() => lifetime.reject(new DshDomainError('DSH_DOMAIN_EXITED', 'Worker interrupted')), error => lifetime.reject(error)); };
++  const uninstallFatal = installFailLoud('zcode-dsh-domain', process, dispose);
++  process.on('message', receive);
++  process.once('disconnect', disconnected);
++  process.once('SIGTERM', interrupted);
++  process.once('SIGINT', interrupted);
++  try { await lifetime.promise; }
++  finally {
++    uninstallFatal();
++    process.off('message', receive);
++    process.off('disconnect', disconnected);
++    process.off('SIGTERM', interrupted);
++    process.off('SIGINT', interrupted);
++  }
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/tests/domain.test.ts b/apps/zcode-cli/packages/dsh-runtime/tests/domain.test.ts
+new file mode 100644
+index 00000000..6cc072a9
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/tests/domain.test.ts
+@@ -0,0 +1,618 @@
++import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import { basename, join } from 'node:path';
++import { fileURLToPath } from 'node:url';
++import { afterEach, describe, expect, it } from 'vitest';
++import type { DshDomain, DshDomainEvent, DshDomainStartOptions, DshJson } from '../src/contract.js';
++
++const roots: string[] = [];
++const domains: DshDomain[] = [];
++const PACKAGE_DIRECTORY = fileURLToPath(new URL('..', import.meta.url));
++const TIMEOUT = 30_000;
++
++async function start(options: DshDomainStartOptions): Promise<DshDomain> {
++  const entry = await import('../dist/index.js').catch(() => ({}));
++  expect(entry).toHaveProperty('startDshDomain', expect.any(Function));
++  const domain = await (entry as typeof import('../dist/index.js')).startDshDomain(options);
++  domains.push(domain);
++  return domain;
++}
++
++async function prepared(extra: { sdk?: boolean; ask?: boolean; remote?: boolean; rows?: object[] } = {}): Promise<DshDomainStartOptions & { marker: string }> {
++  const root = await mkdtemp(join(tmpdir(), 'zcode-dsh-domain-'));
++  roots.push(root);
++  const profileDirectory = join(root, 'profile');
++  const workspacePath = join(root, 'workspace');
++  await Promise.all([mkdir(profileDirectory), mkdir(workspacePath)]);
++  const marker = join(root, 'effects.log');
++  await writeFile(marker, '');
++  const rows: object[] = [
++    { id: 'credentials', name: '@deepseek-ai/dsh-credentials-local', config: { watch: false } },
++    { id: 'connection', name: '@deepseek-ai/dsh-client-connection' },
++    { id: 'native-fixture', name: fileURLToPath(new URL('./fixtures/native.mjs', import.meta.url)), config: { marker } },
++    ...(extra.rows ?? []),
++  ];
++  if (extra.remote) rows.push(
++    { id: 'typert', name: '@deepseek-ai/dsh-typert-registry' },
++    { id: 'remote-access', name: '@deepseek-ai/dsh-api-remote-access' },
++    { id: 'gateway', name: '@deepseek-ai/dsh-api-gateway', config: {} },
++    { id: 'remote-fixture', name: fileURLToPath(new URL('./fixtures/remote.mjs', import.meta.url)), config: { marker } },
++  );
++  if (extra.sdk) {
++    rows.push(...[
++      ['llm', '@deepseek-ai/dsh-llm'], ['session', '@deepseek-ai/dsh-session'],
++      ['session-projection', '@deepseek-ai/dsh-session-projection'], ['system-prompt', '@deepseek-ai/dsh-system-prompt'],
++      ['tools', '@deepseek-ai/dsh-tools'], ['tool-executor-native', '@deepseek-ai/dsh-tool-executor-native'],
++      ['agent', '@deepseek-ai/dsh-agent'], ['filesystem', '@deepseek-ai/dsh-fs-local'],
++      ['working-directory', '@deepseek-ai/dsh-working-directory'], ['approval', '@deepseek-ai/dsh-user-approval'],
++      ['agent-loop', '@deepseek-ai/dsh-agent-loop'],
++    ].map(([id, name]) => ({ id, name, config: id === 'agent-loop' ? { agents: [] } : {} })));
++    rows.push({ id: 'persistence', name: '@deepseek-ai/dsh-session-persistence-jsonl', config: { root: join(root, 'data', 'sessions'), compression: 'none' } });
++    rows.push({ id: 'fixture-model', name: fileURLToPath(new URL('./fixtures/model.mjs', import.meta.url)), config: { marker, ask: extra.ask ?? false } });
++  }
++  await writeFile(join(profileDirectory, 'package.json'), JSON.stringify({ name: 'approved-test-profile', private: true, dsh: { profile: { bundles: [] } } }));
++  // JSON is valid YAML, preserving native Profile patch parsing.
++  await writeFile(join(profileDirectory, 'cordis.patch.yml'), JSON.stringify([{ insert: rows }]));
++  return {
++    domainId: basename(root), revision: 'approved-revision', generation: 7,
++    workspace: { workspacePath, workspaceIdentity: 'ssh:test:/workspace', remoteSessionId: 'remote-one' },
++    profileDirectory, installationAnchor: join(PACKAGE_DIRECTORY, 'package.json'), dataDirectory: join(root, 'data'),
++    environment: {}, runner: { executable: process.execPath }, marker,
++  };
++}
++
++async function body(domain: DshDomain, path: string): Promise<Buffer> {
++  const events: DshDomainEvent[] = [];
++  const complete = Promise.withResolvers<void>();
++  const unsubscribe = domain.subscribe(event => {
++    if (event.kind !== 'stream') return;
++    events.push(event);
++    const payload = event.payload as { event: string };
++    if (payload.event === 'end') complete.resolve();
++    if (payload.event === 'error') complete.reject(new Error(JSON.stringify(event.payload)));
++  });
++  try {
++    const response = await domain.request({ kind: 'fetch', path }) as { streamId?: string; bodyBase64?: string };
++    if (response.streamId === undefined) return Buffer.from(response.bodyBase64 ?? '', 'base64');
++    await complete.promise;
++    return Buffer.concat(events.flatMap(event => {
++      const payload = event.payload as { streamId: string; event: string; chunkBase64?: string };
++      return payload.streamId === response.streamId && payload.event === 'chunk' ? [Buffer.from(payload.chunkBase64!, 'base64')] : [];
++    }));
++  } finally { unsubscribe(); }
++}
++
++async function initialize(domain: DshDomain, cwd: string, model = 'normal'): Promise<DshJson> {
++  return domain.request({ kind: 'sdk', method: 'initialize', params: { cwd, provider: 'deterministic', model, approvalRequests: true } });
++}
++
++async function query(domain: DshDomain, signal?: AbortSignal): Promise<DshJson> {
++  return domain.request({ kind: 'sdk', method: 'session/query', params: { sessionId: 'session-fixture', contentBlocks: [{ type: 'text', text: 'use native echo' }] } }, { signal });
++}
++
++function killRemaining(pids: number[]): void {
++  for (const pid of pids) {
++    try { process.kill(pid, 'SIGKILL'); }
++    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
++  }
++}
++
++afterEach(async () => {
++  await Promise.allSettled(domains.splice(0).map(domain => domain.stop()));
++  await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
++});
++
++describe('real DSH dependency-domain worker', () => {
++  it('fails closed on persisted ownership from a vanished supervisor without modifying native data', async () => {
++    const options = await prepared();
++    await mkdir(options.dataDirectory);
++    const marker = join(options.dataDirectory, '.xbuild-domain-owner.json');
++    const abandoned = JSON.stringify({ state: 'active', domainId: options.domainId, generation: 6, ownerPid: 2147483647 });
++    await writeFile(marker, abandoned);
++    await writeFile(join(options.dataDirectory, 'native-data'), 'must-remain');
++    await expect(start(options)).rejects.toMatchObject({ code: 'DSH_DOMAIN_RESOURCE_QUARANTINED' });
++    expect(await readFile(marker, 'utf8')).toBe(abandoned);
++    expect(await readFile(join(options.dataDirectory, 'native-data'), 'utf8')).toBe('must-remain');
++    expect(await readFile(options.marker, 'utf8')).toBe('');
++  }, TIMEOUT);
++
++  it.each([
++    { mode: 'graceful', detached: false },
++    { mode: 'graceful', detached: true },
++    { mode: 'timeout', detached: false },
++    { mode: 'timeout', detached: true },
++    { mode: 'abrupt', detached: false },
++    { mode: 'abrupt', detached: true },
++    { mode: 'startup-failure', detached: false },
++    { mode: 'startup-failure', detached: true },
++    { mode: 'graceful', detached: true, reap: true },
++    { mode: 'startup-failure', detached: true, reap: true },
++  ])('cleans observed real descendants and quarantines unverifiable release: $mode detached=$detached', async scenario => {
++    const options = await prepared();
++    const pidFile = `${options.marker}.pids`;
++    const patches = JSON.parse(await readFile(join(options.profileDirectory, 'cordis.patch.yml'), 'utf8'));
++    patches[0].insert.push({
++      id: 'descendants', name: fileURLToPath(new URL('./fixtures/descendants.mjs', import.meta.url)),
++      config: { pidFile, detached: scenario.detached, reap: scenario.reap ?? false, hang: scenario.mode === 'timeout', failStartup: scenario.mode === 'startup-failure' },
++    });
++    await writeFile(join(options.profileDirectory, 'cordis.patch.yml'), JSON.stringify(patches));
++    options.shutdownTimeoutMs = 100;
++    let pids: number[] = [];
++    try {
++      if (scenario.mode === 'startup-failure') {
++        await expect(start(options)).rejects.toMatchObject({ code: 'DSH_DOMAIN_STARTUP_FAILED' });
++        pids = JSON.parse(await readFile(pidFile, 'utf8'));
++      } else {
++        const domain = await start(options);
++        pids = JSON.parse(await readFile(pidFile, 'utf8'));
++        expect(pids).toHaveLength(2);
++        for (const pid of pids) expect(() => process.kill(pid, 0)).not.toThrow();
++        if (scenario.mode === 'abrupt') {
++          await expect(domain.request({ kind: 'fetch', path: '/api/crash' })).rejects.toMatchObject({ code: 'DSH_DOMAIN_EXITED' });
++          await expect(domain.stop()).rejects.toMatchObject({ code: 'DSH_DOMAIN_EXITED' });
++        } else if (scenario.mode === 'timeout') await expect(domain.stop()).rejects.toMatchObject({ code: 'DSH_DOMAIN_SHUTDOWN_TIMEOUT' });
++        else if (scenario.detached && !scenario.reap) await expect(domain.stop()).rejects.toMatchObject({ code: 'DSH_DOMAIN_RESOURCE_QUARANTINED' });
++        else await domain.stop();
++      }
++      for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow();
++      const quarantined = ['timeout', 'abrupt'].includes(scenario.mode) || (scenario.detached && !scenario.reap);
++      if (quarantined) {
++        const marker = JSON.parse(await readFile(join(options.dataDirectory, '.xbuild-domain-owner.json'), 'utf8'));
++        expect(marker).toMatchObject({ state: 'quarantined', domainId: options.domainId });
++        await expect(start({ ...options, domainId: `${options.domainId}-replacement`, generation: 8 })).rejects.toMatchObject({ code: 'DSH_DOMAIN_RESOURCE_QUARANTINED' });
++      } else if (scenario.mode === 'startup-failure') {
++        await expect(readFile(join(options.dataDirectory, '.xbuild-domain-owner.json'))).rejects.toMatchObject({ code: 'ENOENT' });
++        await expect(start({ ...options, generation: 8 })).rejects.toMatchObject({ code: 'DSH_DOMAIN_STARTUP_FAILED' });
++        pids = JSON.parse(await readFile(pidFile, 'utf8'));
++        for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow();
++      } else {
++        const replacement = await start({ ...options, generation: 8 });
++        await replacement.stop();
++      }
++    } finally {
++      if (!pids.length) pids = JSON.parse(await readFile(pidFile, 'utf8').catch(() => '[]'));
++      killRemaining(pids);
++    }
++  }, TIMEOUT);
++
++  it('rejects a duplicate Remote stream without terminating or losing the incumbent stream', async () => {
++    const domain = await start(await prepared({ remote: true }));
++    const events: DshDomainEvent[] = [];
++    domain.subscribe(event => { if (event.kind === 'stream') events.push(event); });
++    await domain.request({ kind: 'peer-open', peerId: 'a', interactions: 'answer' });
++    const request = { kind: 'remote-stream', peerId: 'a', streamId: 'incumbent', endpoint: 'fixtureRemote/duplex', payload: { args: {} } } as const;
++    const incumbent = domain.invoke(request);
++    await incumbent.result;
++    const duplicate = domain.invoke(request);
++    await expect(duplicate.result).rejects.toMatchObject({ code: 'DSH_DOMAIN_REQUEST_FAILED' });
++    await duplicate.settled;
++    await domain.request({ kind: 'stream-uplink', peerId: 'a', streamId: 'incumbent', value: { survives: true } });
++    await domain.request({ kind: 'stream-uplink', peerId: 'a', streamId: 'incumbent', end: true });
++    await incumbent.settled;
++    expect(events.some(event => (event.payload as { event: string }).event === 'error')).toBe(false);
++    expect(events.map(event => event.payload)).toEqual(expect.arrayContaining([{ peerId: 'a', streamId: 'incumbent', event: 'data', value: { survives: true } }]));
++    const cancellable = domain.invoke({ ...request, streamId: 'cancellable' });
++    await cancellable.result;
++    const rejected = domain.invoke({ ...request, streamId: 'cancellable' });
++    await expect(rejected.result).rejects.toMatchObject({ code: 'DSH_DOMAIN_REQUEST_FAILED' });
++    await rejected.settled;
++    cancellable.cancel();
++    await cancellable.settled;
++    expect(events.filter(event => (event.payload as { streamId: string; event: string }).streamId === 'cancellable' && (event.payload as { event: string }).event === 'error')).toHaveLength(1);
++  }, TIMEOUT);
++  it('persists original UI-style Loader setting changes across approved Profile restarts', async () => {
++    const options = await prepared({ rows: [
++      { id: 'setting-fixture', name: fileURLToPath(new URL('./fixtures/setting.mjs', import.meta.url)), config: { value: 'original' } },
++    ] });
++    const before = await readFile(join(options.profileDirectory, 'cordis.patch.yml'), 'utf8');
++    const first = await start(options);
++    expect(JSON.parse((await body(first, '/api/loader-setting?value=changed')).toString())).toEqual({ value: 'changed' });
++    await first.stop();
++    expect(await readFile(join(options.profileDirectory, 'cordis.patch.yml'), 'utf8')).toBe(before);
++    const second = await start({ ...options, generation: 8 });
++    expect(JSON.parse((await body(second, '/api/loader-setting')).toString())).toEqual({ value: 'changed' });
++  }, TIMEOUT);
++  it('keeps command receipts cancellable and owned through original session.query.completed activity', async () => {
++    const options = await prepared({ sdk: true, ask: true, rows: [
++      { id: 'commands', name: '@deepseek-ai/dsh-commands' },
++      { id: 'plan-mode', name: '@deepseek-ai/dsh-plan-mode', config: { section: 'Plan before executing.' } },
++    ] });
++    const domain = await start(options);
++    await initialize(domain, options.workspace.workspacePath);
++    const asked = Promise.withResolvers<void>();
++    const answer = Promise.withResolvers<DshJson>();
++    const notifications: DshDomainEvent[] = [];
++    domain.subscribe(event => { if (event.kind === 'notification') notifications.push(event); });
++    const call = domain.invoke({ kind: 'sdk', method: 'session/query', params: { sessionId: 'session-fixture', contentBlocks: [{ type: 'text', text: '/plan use tool' }] } }, {
++      onHostRequest: async () => { asked.resolve(); return answer.promise; },
++    });
++    const receipt = await call.result as { execution: { commandId: string } };
++    expect(receipt).toMatchObject({ kind: 'command', execution: { commandId: expect.any(String) } });
++    let settled = false;
++    void call.settled.then(() => { settled = true; });
++    await body(domain, '/api/model-started');
++    expect(settled).toBe(false);
++    await asked.promise;
++    answer.resolve({ outcome: 'allowed-once' });
++    await call.settled;
++    expect(notifications).toEqual(expect.arrayContaining([expect.objectContaining({ payload: expect.objectContaining({ method: 'session.query.completed', params: expect.objectContaining({ commandId: receipt.execution.commandId }) }) })]));
++    expect(await readFile(options.marker, 'utf8')).toContain('tool-body\n');
++  }, TIMEOUT);
++
++  it('cancels the original command-admitted Agent after receipt and awaits native unwind', async () => {
++    const options = await prepared({ sdk: true, rows: [
++      { id: 'commands', name: '@deepseek-ai/dsh-commands' },
++      { id: 'plan-mode', name: '@deepseek-ai/dsh-plan-mode', config: { section: 'Plan before executing.' } },
++    ] });
++    const domain = await start(options);
++    await initialize(domain, options.workspace.workspacePath, 'hang');
++    const call = domain.invoke({ kind: 'sdk', method: 'session/query', params: { sessionId: 'session-fixture', contentBlocks: [{ type: 'text', text: '/plan wait' }] } });
++    expect(await call.result).toMatchObject({ kind: 'command' });
++    await body(domain, '/api/model-started');
++    call.cancel();
++    await call.settled;
++    expect(await readFile(options.marker, 'utf8')).toContain('model-cancelled\n');
++  }, TIMEOUT);
++
++  it('fails a bounded uplink with the native overflow code and unwinds its iterator', async () => {
++    const options = await prepared({ remote: true });
++    const domain = await start(options);
++    const events: DshDomainEvent[] = [];
++    domain.subscribe(event => { if (event.kind === 'stream') events.push(event); });
++    await domain.request({ kind: 'peer-open', peerId: 'a', interactions: 'answer' });
++    const call = domain.invoke({ kind: 'remote-stream', peerId: 'a', streamId: 'blocked', endpoint: 'fixtureRemote/blocked', payload: { args: {} } });
++    await call.result;
++    await expect(domain.request({ kind: 'stream-uplink', peerId: 'a', streamId: 'blocked', value: 'x'.repeat(262_145) })).rejects.toMatchObject({ code: 'DSH_DOMAIN_REQUEST_FAILED' });
++    await call.settled;
++    expect(events.at(-1)?.payload).toMatchObject({ peerId: 'a', event: 'error', error: { code: 'gateway/uplink-overflow' } });
++    expect(await readFile(options.marker, 'utf8')).toContain('remote-disposed:');
++  }, TIMEOUT);
++
++  it('loads a validated Host-owned last overlay without changing the approved Profile', async () => {
++    const options = await prepared();
++    const before = await readFile(join(options.profileDirectory, 'cordis.patch.yml'), 'utf8');
++    await writeFile(join(options.profileDirectory, '.xbuild-host-overlay.json'), JSON.stringify([{ id: 'native-fixture', disabled: true }]));
++    const domain = await start(options);
++    expect(await domain.request({ kind: 'plugins' })).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'native-fixture', state: 'disabled' })]));
++    expect(await readFile(join(options.profileDirectory, 'cordis.patch.yml'), 'utf8')).toBe(before);
++  }, TIMEOUT);
++
++  it.each(['{}', '[null]', '[{"id":"native-fixture","config":{"invalid":NaN}}]'])('rejects malformed Host-owned overlay before original boot: %s', async overlay => {
++    const options = await prepared();
++    await writeFile(join(options.profileDirectory, '.xbuild-host-overlay.json'), overlay);
++    await expect(start(options)).rejects.toMatchObject({ code: 'DSH_DOMAIN_STARTUP_FAILED' });
++    expect(await readFile(options.marker, 'utf8')).toBe('');
++  }, TIMEOUT);
++  it('opens real Gateway duplex streams with isolated Peer scopes, undefined values and uplink half-close', async () => {
++    const options = await prepared({ remote: true });
++    const domain = await start(options);
++    const events: DshDomainEvent[] = [];
++    domain.subscribe(event => { if (event.kind === 'stream') events.push(event); });
++    await domain.request({ kind: 'peer-open', peerId: 'a', interactions: 'answer' });
++    await domain.request({ kind: 'peer-open', peerId: 'b', interactions: 'none' });
++    const unary = async (peerId: string) => {
++      const call = domain.invoke({ kind: 'fetch', peerId, path: '/api/fixtureRemote/identity', method: 'POST', headers: { 'content-type': 'application/json' }, bodyBase64: Buffer.from(JSON.stringify({ type: 'client-request', rpcId: 'identity', method: 'fixtureRemote/identity', payload: { args: {} } })).toString('base64') });
++      await call.result;
++      await call.settled;
++      const bytes = Buffer.concat(events.flatMap(event => {
++        const payload = event.payload as { event: string; chunkBase64?: string };
++        return payload.event === 'chunk' ? [Buffer.from(payload.chunkBase64!, 'base64')] : [];
++      }));
++      events.length = 0;
++      return JSON.parse(bytes.toString()).result.value;
++    };
++    const first = await unary('a');
++    const second = await unary('b');
++    expect(first.peer).not.toBe(second.peer);
++    expect(first.interactions).toBe('answer');
++    expect(second.interactions).toBe('none');
++    const stream = domain.invoke({ kind: 'remote-stream', peerId: 'a', streamId: 'duplex', endpoint: 'fixtureRemote/duplex', payload: { args: {} } });
++    expect(await stream.result).toEqual({ peerId: 'a', streamId: 'duplex' });
++    await domain.request({ kind: 'stream-uplink', peerId: 'a', streamId: 'duplex', value: { echoed: 42 } });
++    await domain.request({ kind: 'stream-uplink', peerId: 'a', streamId: 'duplex', end: true });
++    await stream.settled;
++    expect(events.map(event => event.payload)).toEqual([
++      { peerId: 'a', streamId: 'duplex', event: 'data', value: { ready: first.peer } },
++      { peerId: 'a', streamId: 'duplex', event: 'data' },
++      { peerId: 'a', streamId: 'duplex', event: 'data', value: { echoed: 42 } },
++      { peerId: 'a', streamId: 'duplex', event: 'data', value: { halfClosed: true } },
++      { peerId: 'a', streamId: 'duplex', event: 'end' },
++    ]);
++    await domain.request({ kind: 'peer-close', peerId: 'a' });
++    expect(await readFile(options.marker, 'utf8')).toContain(`peer-disposed:${first.peer}\n`);
++    expect((await unary('b')).peer).toBe(second.peer);
++  }, TIMEOUT);
++
++  it('preserves original Remote failures and settles cancellation and Peer cleanup without touching another Peer', async () => {
++    const options = await prepared({ remote: true });
++    const domain = await start(options);
++    const events: DshDomainEvent[] = [];
++    domain.subscribe(event => { if (event.kind === 'stream') events.push(event); });
++    for (const peerId of ['a', 'b']) await domain.request({ kind: 'peer-open', peerId, interactions: 'answer' });
++    const failing = domain.invoke({ kind: 'remote-stream', peerId: 'a', streamId: 'failing', endpoint: 'fixtureRemote/duplex', payload: { args: {} } });
++    await failing.result;
++    await domain.request({ kind: 'stream-uplink', peerId: 'a', streamId: 'failing', value: 'fail' });
++    await failing.settled;
++    expect(events.at(-1)?.payload).toEqual({ peerId: 'a', streamId: 'failing', event: 'error', error: { code: 'fixture/failure', message: 'native stream failed', details: { native: true } } });
++    const blocked = domain.invoke({ kind: 'remote-stream', peerId: 'a', streamId: 'blocked', endpoint: 'fixtureRemote/blocked', payload: { args: {} } });
++    await blocked.result;
++    blocked.cancel();
++    await blocked.settled;
++    expect(events.at(-1)?.payload).toMatchObject({ peerId: 'a', streamId: 'blocked', event: 'error', error: { code: 'gateway/cancelled' } });
++    const attached = domain.invoke({ kind: 'remote-stream', peerId: 'a', streamId: 'shared', endpoint: 'fixtureRemote/blocked', payload: { args: {} } });
++    await attached.result;
++    const other = domain.invoke({ kind: 'remote-stream', peerId: 'b', streamId: 'shared', endpoint: 'fixtureRemote/duplex', payload: { args: {} } });
++    await other.result;
++    await domain.request({ kind: 'peer-close', peerId: 'a' });
++    await attached.settled;
++    expect(events.map(event => event.payload)).toEqual(expect.arrayContaining([expect.objectContaining({ peerId: 'a', streamId: 'shared', event: 'error' })]));
++    expect(events.some(event => {
++      const payload = event.payload as { peerId?: string; event?: string };
++      return payload.peerId === 'b' && payload.event === 'error';
++    })).toBe(false);
++    await domain.request({ kind: 'stream-uplink', peerId: 'b', streamId: 'shared', value: { stillLive: true } });
++    await domain.request({ kind: 'stream-uplink', peerId: 'b', streamId: 'shared', end: true });
++    await other.settled;
++    await domain.stop();
++    expect(domain.info.state).toBe('stopped');
++    expect((await readFile(options.marker, 'utf8')).match(/remote-disposed:/g)).toHaveLength(4);
++  }, TIMEOUT);
++
++  it('exposes separate prompt receipt and native settlement with per-invocation approval ownership', async () => {
++    const options = await prepared({ sdk: true, ask: true });
++    const domain = await start(options);
++    await initialize(domain, options.workspace.workspacePath);
++    const asked = Promise.withResolvers<void>();
++    const answer = Promise.withResolvers<DshJson>();
++    const call = domain.invoke({ kind: 'sdk', method: 'session/query', params: { sessionId: 'session-fixture', contentBlocks: [{ type: 'text', text: 'use tool' }] } }, {
++      onHostRequest: async () => { asked.resolve(); return answer.promise; },
++    });
++    expect(await call.result).toMatchObject({ kind: 'prompt' });
++    let settled = false;
++    void call.settled.then(() => { settled = true; });
++    await asked.promise;
++    expect(settled).toBe(false);
++    answer.resolve({ outcome: 'allowed-once' });
++    await call.settled;
++    expect(await readFile(options.marker, 'utf8')).toContain('tool-body\n');
++  }, TIMEOUT);
++  it('boots the real Cordis tree in a separate scoped process without inherited secrets', async () => {
++    const options = await prepared();
++    process.env.ZCODE_DSH_TEST_SECRET = 'must-not-inherit';
++    try {
++      const domain = await start(options);
++      const response = JSON.parse((await body(domain, '/api/fixture')).toString());
++      expect(response).toMatchObject({ pid: domain.info.pid, cwd: await realpath(options.workspace.workspacePath), dshHome: options.dataDirectory, secret: null, profile: options.profileDirectory });
++      expect(response.pid).not.toBe(process.pid);
++      expect(response.home).not.toBe(process.env.HOME);
++      expect(domain.info).toMatchObject({ generation: 7, state: 'running', workspace: options.workspace, runtimeVersion: '0.2.2-rc.3' });
++      expect(await domain.request({ kind: 'plugins' })).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'native-fixture', state: 'active' })]));
++    } finally { delete process.env.ZCODE_DSH_TEST_SECRET; }
++  }, TIMEOUT);
++
++  it('ignores stale-generation, unknown ids, nested schema drift and stdout lookalike frames in a real child', async () => {
++    const domain = await start(await prepared());
++    const events: DshDomainEvent[] = [];
++    domain.subscribe(event => events.push(event));
++    expect((await body(domain, '/api/poison')).toString()).toBe('native-unpoisoned');
++    expect(await body(domain, '/api/bytes')).toEqual(Buffer.from([0, 255, 10, 13, 128]));
++    expect(events.filter(event => event.kind === 'notification')).toEqual([]);
++    expect(events.filter(event => event.kind === 'stream').map(event => (event.payload as { streamId: string }).streamId)).not.toContain('unknown-stream');
++    for (let index = 1; index < events.length; index++) expect(events[index]!.sequence - events[index - 1]!.sequence).toBe(1);
++  }, TIMEOUT);
++
++  it('keeps the approved revision Profile byte-for-byte immutable while booting a domain-owned root', async () => {
++    const options = await prepared();
++    await writeFile(join(options.profileDirectory, 'cordis.yml'), '# immutable approved root\n[]\n');
++    const before = await Promise.all((await readdir(options.profileDirectory)).map(async file => [file, await readFile(join(options.profileDirectory, file), 'utf8')]));
++    const domain = await start(options);
++    await domain.stop();
++    const after = await Promise.all((await readdir(options.profileDirectory)).map(async file => [file, await readFile(join(options.profileDirectory, file), 'utf8')]));
++    expect(after).toEqual(before);
++  }, TIMEOUT);
++
++  it('preserves Profile-local package resolution when the mutable Include root lives in domain data', async () => {
++    const options = await prepared();
++    const packageDir = join(options.profileDirectory, 'node_modules', 'approved-local-plugin');
++    await mkdir(packageDir, { recursive: true });
++    await writeFile(join(packageDir, 'package.json'), JSON.stringify({ name: 'approved-local-plugin', version: '1.0.0', type: 'module', main: './index.mjs' }));
++    await writeFile(join(packageDir, 'index.mjs'), `export const name = 'approved-local-plugin'; export const inject = ['connection']; export function apply(ctx) { ctx.connection.fetch.register({ path: '/api/local', methods: ['GET'], requestBody: 'buffered', fetch: async () => Response.json({ source: 'approved-local-plugin', baseUrl: ctx.baseUrl }) }); }`);
++    await writeFile(join(options.profileDirectory, 'package.json'), JSON.stringify({ name: 'approved-local-profile', private: true, dependencies: { 'approved-local-plugin': '1.0.0' }, dsh: { profile: { bundles: [] } } }));
++    const patches = JSON.parse(await readFile(join(options.profileDirectory, 'cordis.patch.yml'), 'utf8'));
++    patches[0].insert.push({ id: 'local-plugin', name: 'approved-local-plugin' });
++    await writeFile(join(options.profileDirectory, 'cordis.patch.yml'), JSON.stringify(patches));
++    const domain = await start(options);
++    expect(JSON.parse((await body(domain, '/api/local')).toString())).toMatchObject({ source: 'approved-local-plugin' });
++    expect(await domain.request({ kind: 'plugins' })).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'local-plugin', state: 'active' })]));
++  }, TIMEOUT);
++
++  it('awaits original async fiber disposal and process exit with idempotent stop', async () => {
++    const options = await prepared();
++    const domain = await start(options);
++    await Promise.all([domain.stop(), domain.stop()]);
++    expect(domain.info.state).toBe('stopped');
++    expect(await readFile(options.marker, 'utf8')).toContain('disposed\n');
++    expect(() => process.kill(domain.info.pid!, 0)).toThrow();
++    await expect(domain.request({ kind: 'plugins' })).rejects.toMatchObject({ code: 'DSH_DOMAIN_STOPPED' });
++  }, TIMEOUT);
++
++  it('does not report successful stop when the original Cordis disposer rejects', async () => {
++    const options = await prepared({ rows: [{ id: 'cleanup-outcome', name: fileURLToPath(new URL('./fixtures/disposal.mjs', import.meta.url)), config: {} }] });
++    const domain = await start(options);
++    await expect(domain.stop()).rejects.toMatchObject({ code: 'DSH_DOMAIN_SHUTDOWN_FAILED' });
++    expect(domain.info.state).toBe('failed');
++    expect(() => process.kill(domain.info.pid!, 0)).toThrow();
++  }, TIMEOUT);
++
++  it('confirms process exit after terminating an unresponsive original disposer', async () => {
++    const options = await prepared({ rows: [{ id: 'cleanup-outcome', name: fileURLToPath(new URL('./fixtures/disposal.mjs', import.meta.url)), config: { hang: true } }] });
++    options.shutdownTimeoutMs = 100;
++    const domain = await start(options);
++    await expect(domain.stop()).rejects.toMatchObject({ code: 'DSH_DOMAIN_SHUTDOWN_TIMEOUT' });
++    expect(domain.info.state).toBe('failed');
++    expect(() => process.kill(domain.info.pid!, 0)).toThrow();
++  }, TIMEOUT);
++
++  it('does not coalesce two remote identities sharing the same workspace path', async () => {
++    const firstOptions = await prepared();
++    const secondOptions = await prepared();
++    secondOptions.workspace = { ...firstOptions.workspace, workspaceIdentity: 'ssh:other:/workspace', remoteSessionId: 'remote-two' };
++    secondOptions.domainId = firstOptions.domainId;
++    const first = await start(firstOptions);
++    const second = await start(secondOptions);
++    expect(first.info.pid).not.toBe(second.info.pid);
++    const firstBody = JSON.parse((await body(first, '/api/fixture')).toString());
++    const secondBody = JSON.parse((await body(second, '/api/fixture')).toString());
++    expect(firstBody.dshHome).not.toBe(secondBody.dshHome);
++    await first.stop();
++    expect(await body(second, '/api/bytes')).toEqual(Buffer.from([0, 255, 10, 13, 128]));
++  }, TIMEOUT);
++
++  it.each([
++    { id: 'broken-plugin', name: './missing-enabled-plugin.mjs' },
++    { id: 'pending-plugin', name: fileURLToPath(new URL('./fixtures/native.mjs', import.meta.url)), inject: ['never-provided'] },
++  ])('rejects incomplete activation of enabled $id instead of warning and succeeding', async row => {
++    const options = await prepared({ rows: [row] });
++    await expect(start(options)).rejects.toMatchObject({ code: 'DSH_DOMAIN_STARTUP_FAILED' });
++    expect(await readFile(options.marker, 'utf8')).toContain('disposed\n');
++  }, TIMEOUT);
++
++  it('rejects a selected missing Bundle rather than silently starting an empty replacement profile', async () => {
++    const options = await prepared();
++    await writeFile(join(options.profileDirectory, 'package.json'), JSON.stringify({ name: 'missing-bundle-profile', dsh: { profile: { bundles: ['not-installed-bundle'] } } }));
++    await expect(start(options)).rejects.toMatchObject({ code: 'DSH_DOMAIN_STARTUP_FAILED' });
++  }, TIMEOUT);
++
++  it('preserves raw non-UTF8 Fetch bytes and closes streams on the caller AbortSignal', async () => {
++    const options = await prepared();
++    const domain = await start(options);
++    expect(await body(domain, '/api/bytes')).toEqual(Buffer.from([0, 255, 10, 13, 128]));
++    const controller = new AbortController();
++    const chunks: DshDomainEvent[] = [];
++    const terminal = Promise.withResolvers<void>();
++    domain.subscribe(event => {
++      if (event.kind !== 'stream') return;
++      chunks.push(event);
++      if ((event.payload as { event: string }).event === 'error') terminal.resolve();
++    });
++    const result = await domain.request({ kind: 'fetch', path: '/api/hang' }, { signal: controller.signal });
++    expect(result).toMatchObject({ status: 200, streamId: expect.any(String) });
++    controller.abort();
++    await terminal.promise;
++    expect(chunks).toEqual(expect.arrayContaining([expect.objectContaining({ payload: expect.objectContaining({ event: 'error' }) })]));
++  }, TIMEOUT);
++
++  it('rejects pending work on abrupt child exit and observes the nonzero exit code', async () => {
++    const options = await prepared();
++    const domain = await start(options);
++    const exits: DshDomainEvent[] = [];
++    domain.subscribe(event => { if (event.kind === 'exit') exits.push(event); });
++    await expect(domain.request({ kind: 'fetch', path: '/api/crash' })).rejects.toMatchObject({ code: 'DSH_DOMAIN_EXITED' });
++    expect(domain.info.state).toBe('failed');
++    expect(exits[0]?.payload).toMatchObject({ code: 37 });
++  }, TIMEOUT);
++
++  it('runs the original SDK deterministic model turn through native pre/post Tool hooks and persistence', async () => {
++    const options = await prepared({ sdk: true });
++    const domain = await start(options);
++    const notifications: DshDomainEvent[] = [];
++    domain.subscribe(event => { if (event.kind === 'notification') notifications.push(event); });
++    expect(await initialize(domain, options.workspace.workspacePath)).toMatchObject({ serverInfo: { name: 'deepseek-harness-sdk-runtime' } });
++    const result = await query(domain);
++    expect(result).toMatchObject({ kind: 'prompt', messageId: expect.any(String) });
++    expect(await domain.request({ kind: 'sdk', method: 'session/wait', params: { sessionId: 'session-fixture' } })).toEqual({});
++    const effects = await readFile(options.marker, 'utf8');
++    expect(effects).toContain('pre:native_echo\ntool-body\npost:native_echo\n');
++    expect(notifications).toEqual(expect.arrayContaining([expect.objectContaining({ payload: expect.objectContaining({ jsonrpc: '2.0', method: 'session.event', params: expect.objectContaining({ sessionId: 'session-fixture' }) }) })]));
++    await domain.stop();
++    const root = join(options.dataDirectory, 'sessions');
++    const files = (await readdir(root, { recursive: true })).filter(file => file.endsWith('.jsonl'));
++    expect(files.length).toBeGreaterThan(0);
++    const persistence = (await Promise.all(files.map(file => readFile(join(root, file), 'utf8')))).join('\n');
++    expect(persistence).toContain('native complete');
++    expect(persistence).toContain('native_echo');
++  }, TIMEOUT);
++
++  it('maps the exact native stdio SDK row to IPC without changing the approved Profile or exit owner', async () => {
++    const options = await prepared({ sdk: true, rows: [{ id: 'sdk-jsonrpc-server', name: '@deepseek-ai/dsh-sdk-jsonrpc-server', inject: ['loader'], config: { maxTokensAsSuccess: true } }] });
++    const profileBefore = await readFile(join(options.profileDirectory, 'cordis.patch.yml'), 'utf8');
++    const domain = await start(options);
++    const logs: DshDomainEvent[] = [];
++    domain.subscribe(event => { if (event.kind === 'log') logs.push(event); });
++    expect(await initialize(domain, options.workspace.workspacePath)).toMatchObject({ serverInfo: { name: 'deepseek-harness-sdk-runtime' } });
++    await query(domain);
++    expect(await domain.request({ kind: 'sdk', method: 'session/wait', params: { sessionId: 'session-fixture' } })).toEqual({});
++    expect(domain.info.state).toBe('running');
++    expect(logs.some(event => JSON.stringify(event.payload).includes('"jsonrpc"'))).toBe(false);
++    await domain.stop();
++    expect(domain.info.state).toBe('stopped');
++    expect(await readFile(join(options.profileDirectory, 'cordis.patch.yml'), 'utf8')).toBe(profileBefore);
++  }, TIMEOUT);
++
++  it('uses actual Agent.cancel when a deterministic model is aborted, not a nonexistent SDK method', async () => {
++    const options = await prepared({ sdk: true });
++    const domain = await start(options);
++    await initialize(domain, options.workspace.workspacePath, 'hang');
++    await query(domain);
++    expect(await body(domain, '/api/model-started')).toEqual(Buffer.from('started'));
++    const controller = new AbortController();
++    const pending = domain.request({ kind: 'sdk', method: 'session/wait', params: { sessionId: 'session-fixture' } }, { signal: controller.signal });
++    const rejected = pending.catch(error => error);
++    controller.abort();
++    expect(await rejected).toMatchObject({ code: 'DSH_DOMAIN_CANCELLED' });
++    await domain.stop();
++    expect(await readFile(options.marker, 'utf8')).toContain('model-cancelled\n');
++  }, TIMEOUT);
++
++  it('keeps a prompt receipt AbortSignal bound until the original native Agent reaches idle', async () => {
++    const options = await prepared({ sdk: true });
++    const domain = await start(options);
++    await initialize(domain, options.workspace.workspacePath, 'hang');
++    const controller = new AbortController();
++    expect(await query(domain, controller.signal)).toMatchObject({ kind: 'prompt' });
++    expect(await body(domain, '/api/model-started')).toEqual(Buffer.from('started'));
++    controller.abort();
++    await domain.request({ kind: 'sdk', method: 'session/wait', params: { sessionId: 'session-fixture' } });
++    expect(await readFile(options.marker, 'utf8')).toContain('model-cancelled\n');
++  }, TIMEOUT);
++
++  it('does not abort another Session host approval when cancelling one invocation', async () => {
++    const options = await prepared({ sdk: true, ask: true });
++    const ready = Promise.withResolvers<void>();
++    const approvals = new Map<string, { signal: AbortSignal; release(): void }>();
++    options.onHostRequest = async (_method, params, { signal }) => {
++      const sessionId = (params as { sessionId: string }).sessionId;
++      const answer = Promise.withResolvers<void>();
++      approvals.set(sessionId, { signal, release: () => answer.resolve() });
++      if (approvals.size === 2) ready.resolve();
++      await answer.promise;
++      return { outcome: 'allowed-once' };
++    };
++    const domain = await start(options);
++    await initialize(domain, options.workspace.workspacePath);
++    for (const sessionId of ['session-a', 'session-b']) {
++      await domain.request({ kind: 'sdk', method: 'session/query', params: { sessionId, contentBlocks: [{ type: 'text', text: 'use tool' }] } });
++    }
++    await ready.promise;
++    const controller = new AbortController();
++    const waitA = domain.request({ kind: 'sdk', method: 'session/wait', params: { sessionId: 'session-a' } }, { signal: controller.signal }).catch(error => error);
++    controller.abort();
++    expect(await waitA).toMatchObject({ code: 'DSH_DOMAIN_CANCELLED' });
++    expect(approvals.get('session-b')!.signal.aborted).toBe(false);
++    approvals.get('session-b')!.release();
++    await domain.request({ kind: 'sdk', method: 'session/wait', params: { sessionId: 'session-b' } });
++    expect(await readFile(options.marker, 'utf8')).toContain('tool-body\n');
++  }, TIMEOUT);
++
++  it('roundtrips native approval to the host owner and does not execute when denied', async () => {
++    const options = await prepared({ sdk: true, ask: true });
++    const approvals: string[] = [];
++    options.onHostRequest = async method => { approvals.push(method); return { outcome: 'rejected' }; };
++    const domain = await start(options);
++    await initialize(domain, options.workspace.workspacePath);
++    await query(domain);
++    await domain.request({ kind: 'sdk', method: 'session/wait', params: { sessionId: 'session-fixture' } });
++    expect(approvals).toEqual(['approval/request']);
++    expect(await readFile(options.marker, 'utf8')).not.toContain('tool-body\n');
++  }, TIMEOUT);
++});
+diff --git a/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/descendants.mjs b/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/descendants.mjs
+new file mode 100644
+index 00000000..0bdc1e3f
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/descendants.mjs
+@@ -0,0 +1,29 @@
++import { spawn } from 'node:child_process';
++import { writeFile } from 'node:fs/promises';
++
++export const name = 'descendant-lifetime-fixture';
++
++export async function apply(ctx, config) {
++  const child = spawn(process.execPath, ['--input-type=module', '-e', `
++    import { spawn } from 'node:child_process';
++    const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
++    grandchild.once('spawn', () => process.send({ pid: grandchild.pid }));
++    process.once('message', () => {
++      grandchild.once('exit', () => process.exit(0));
++      grandchild.kill('SIGKILL');
++    });
++    setInterval(() => {}, 1000);
++  `], { detached: config.detached, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
++  const grandchild = await new Promise((resolve, reject) => {
++    child.once('message', message => resolve(message.pid));
++    child.once('error', reject);
++  });
++  await writeFile(config.pidFile, JSON.stringify([child.pid, grandchild]));
++  if (config.reap) ctx.effect(() => () => new Promise((resolve, reject) => {
++    child.once('exit', resolve);
++    child.once('error', reject);
++    child.send('stop');
++  }));
++  if (config.failStartup) throw new Error('descendant-fixture-startup-failure');
++  if (config.hang) ctx.effect(() => () => new Promise(() => {}));
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/disposal.mjs b/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/disposal.mjs
+new file mode 100644
+index 00000000..2cda0fb9
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/disposal.mjs
+@@ -0,0 +1,8 @@
++export const name = 'disposal-outcome-fixture';
++
++export function apply(ctx, config) {
++  ctx.effect(() => () => {
++    if (config.hang) return new Promise(() => {});
++    throw new Error('native-disposer-rejected');
++  });
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/model.mjs b/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/model.mjs
+new file mode 100644
+index 00000000..5564e784
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/model.mjs
+@@ -0,0 +1,60 @@
++import { appendFile } from 'node:fs/promises';
++import { LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm';
++
++export const name = 'deterministic-native-model';
++export const inject = ['llm', 'tools', 'connection'];
++
++export function apply(ctx, config) {
++  let started;
++  const modelStarted = new Promise(resolve => { started = resolve; });
++  ctx.connection.fetch.register({ path: '/api/model-started', methods: ['GET'], requestBody: 'buffered', fetch: async () => { await modelStarted; return new Response('started'); } });
++  class DeterministicAdapter extends LlmAdapter {
++    resolveModel(provider, model) { return Promise.resolve({ provider, id: model, name: model }); }
++    async *stream(options) {
++      await appendFile(config.marker, `model:${options.model}\n`);
++      started();
++      if (options.model === 'hang') {
++        yield { type: 'block-start', index: 0, blockType: 'text' };
++        yield { type: 'text-delta', index: 0, text: 'waiting' };
++        await new Promise((resolve, reject) => {
++          const aborted = async () => {
++            await appendFile(config.marker, 'model-cancelled\n');
++            reject(options.signal.reason);
++          };
++          if (options.signal.aborted) void aborted();
++          else options.signal.addEventListener('abort', aborted, { once: true });
++        });
++        return;
++      }
++      const alreadyCalled = options.messages.some(message => message.role === 'tool');
++      if (!alreadyCalled) {
++        const id = ToolCallId('native-call');
++        yield { type: 'block-start', index: 0, blockType: 'tool-call' };
++        yield { type: 'tool-call-delta', index: 0, id, name: 'native_echo', argumentsDelta: '{"value":"native"}' };
++        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: 'native_echo', arguments: '{"value":"native"}' } };
++        yield { type: 'finish', reason: { kind: 'tool-calls' } };
++        return;
++      }
++      yield { type: 'block-start', index: 0, blockType: 'text' };
++      yield { type: 'text-delta', index: 0, text: 'native complete' };
++      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'native complete' } };
++      yield { type: 'usage', usage: { inputTokens: 10, outputTokens: 3 } };
++      yield { type: 'finish', reason: { kind: 'stop' } };
++    }
++  }
++  ctx.llm.registerAdapter(['deterministic'], new DeterministicAdapter());
++  ctx.tools.register({
++    name: 'native_echo', description: 'Echo a value through the native tool pipeline',
++    parameters: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false },
++    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
++    async execute(args) { await appendFile(config.marker, 'tool-body\n'); return args.value; },
++  });
++  ctx.on('tools/pre-execute', async (exec, next) => {
++    await appendFile(config.marker, `pre:${exec.name}\n`);
++    return config.ask ? { kind: 'ask', reason: 'fixture approval' } : next();
++  });
++  ctx.on('tools/post-execute', async (exec, result, next) => {
++    await appendFile(config.marker, `post:${exec.name}\n`);
++    return next();
++  });
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/native.mjs b/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/native.mjs
+new file mode 100644
+index 00000000..db9eaafe
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/native.mjs
+@@ -0,0 +1,64 @@
++import { appendFile } from 'node:fs/promises';
++
++export const name = 'native-domain-fixture';
++export const inject = ['connection'];
++
++export function apply(ctx, config) {
++  let incoming;
++  const received = message => { if (message.type === 'request' && message.request.kind === 'fetch' && message.request.path === '/api/poison') incoming = message; };
++  process.on('message', received);
++  ctx.effect(() => () => { process.off('message', received); });
++  ctx.connection.fetch.register({
++    path: '/api/poison', methods: ['GET'], requestBody: 'buffered',
++    fetch: async () => {
++      const envelope = { protocolVersion: 1, domainId: incoming.domainId, generation: incoming.generation };
++      process.send({ ...envelope, type: 'result', generation: incoming.generation - 1, requestId: incoming.requestId, result: 'stale-generation' });
++      process.send({ ...envelope, type: 'result', requestId: incoming.requestId + 10_000, result: 'unknown-id' });
++      process.send({ ...envelope, type: 'result', requestId: incoming.requestId, result: 'unknown-fields', unknown: true });
++      process.send({ ...envelope, type: 'event', eventSeq: 1_000_000, kind: 'stream', payload: { streamId: 'unknown-stream', event: 'end' } });
++      process.send({ ...envelope, type: 'event', eventSeq: 1_000_001, kind: 'notification', payload: { jsonrpc: '1.0', method: 'fabricated' } });
++      process.stdout.write('{"type":"result","requestId":1,"result":"stdout-is-not-ipc"}\n');
++      return new Response('native-unpoisoned');
++    },
++  });
++  process.stdout.write('plugin stdout is not a protocol\n');
++  ctx.effect(() => async () => { await appendFile(config.marker, 'disposed\n'); });
++  ctx.connection.fetch.register({
++    path: '/api/loader-setting', methods: ['GET'], requestBody: 'buffered',
++    fetch: async request => {
++      const value = new URL(request.url).searchParams.get('value');
++      if (value !== null) await ctx.loader.update('include:setting-fixture', { config: { value } });
++      await ctx.loader.await();
++      return Response.json(ctx.loader.resolve('include:setting-fixture').options.config);
++    },
++  });
++  ctx.connection.fetch.register({
++    path: '/api/fixture', methods: ['GET'], requestBody: 'buffered',
++    fetch: async () => Response.json({
++      pid: process.pid, cwd: process.cwd(), home: process.env.HOME,
++      dshHome: process.env.DSH_HOME, tmp: process.env.TMPDIR,
++      secret: process.env.ZCODE_DSH_TEST_SECRET ?? null,
++      profile: ctx.profileContext.dir,
++    }),
++  });
++  ctx.connection.fetch.register({
++    path: '/api/bytes', methods: ['GET'], requestBody: 'buffered',
++    fetch: async () => new Response(new Uint8Array([0, 255, 10, 13, 128]), {
++      status: 201, headers: { 'content-type': 'application/octet-stream', 'x-native': 'true' },
++    }),
++  });
++  ctx.connection.fetch.register({
++    path: '/api/hang', methods: ['GET'], requestBody: 'buffered',
++    fetch: async (request) => new Response(new ReadableStream({
++      start(controller) {
++        controller.enqueue(new Uint8Array([255, 0]));
++        request.signal.addEventListener('abort', () => controller.error(new Error('cancelled-native-stream')), { once: true });
++      },
++      async cancel() { await appendFile(config.marker, 'stream-cancelled\n'); },
++    }), { headers: { 'content-type': 'text/event-stream' } }),
++  });
++  ctx.connection.fetch.register({
++    path: '/api/crash', methods: ['GET'], requestBody: 'buffered',
++    fetch: async () => { process.exit(37); },
++  });
++}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/remote.mjs b/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/remote.mjs
+new file mode 100644
+index 00000000..30e7e04a
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/remote.mjs
+@@ -0,0 +1,44 @@
++import { appendFile } from 'node:fs/promises';
++import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
++
++const initializers = [];
++class FixtureRemote extends TypertRemoteService {
++  constructor(ctx, marker) {
++    super(ctx, 'fixtureRemote');
++    this.marker = marker;
++    for (const initialize of initializers) initialize.call(this);
++  }
++  async identity() {
++    const peer = this.ctx.invocation.peer;
++    peer.ctx.effect(() => () => appendFile(this.marker, `peer-disposed:${peer.id}\n`));
++    return { peer: peer.id, interactions: peer.interactions };
++  }
++  async *duplex() {
++    const { peer, signal } = this.ctx.invocation;
++    try {
++      yield { ready: peer.id };
++      yield undefined;
++      for await (const value of this.ctx.invocation.uplink()) {
++        signal.throwIfAborted();
++        if (value === 'fail') throw new RemoteError('fixture/failure', 'native stream failed', { native: true });
++        yield value;
++      }
++      yield { halfClosed: true };
++    } finally { await appendFile(this.marker, `remote-disposed:${peer.id}\n`); }
++  }
++  async *blocked() {
++    const { peer, signal } = this.ctx.invocation;
++    try {
++      yield { ready: peer.id };
++      await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
++      signal.throwIfAborted();
++    } finally { await appendFile(this.marker, `remote-disposed:${peer.id}\n`); }
++  }
++}
++for (const name of ['identity', 'duplex', 'blocked']) {
++  const context = { kind: 'method', name, static: false, private: false, addInitializer: initialize => initializers.push(initialize) };
++  if (name === 'identity') Remote(FixtureRemote.prototype[name], context);
++  else Remote({ mode: 'stream' })(FixtureRemote.prototype[name], context);
++}
++export const inject = ['typertGateway'];
++export function apply(ctx, config) { return new FixtureRemote(ctx, config.marker); }
+diff --git a/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/setting.mjs b/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/setting.mjs
+new file mode 100644
+index 00000000..94ca2ddb
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/tests/fixtures/setting.mjs
+@@ -0,0 +1,2 @@
++export const name = 'native-setting-fixture';
++export function apply() {}
+diff --git a/apps/zcode-cli/packages/dsh-runtime/tests/ipc.test.ts b/apps/zcode-cli/packages/dsh-runtime/tests/ipc.test.ts
+new file mode 100644
+index 00000000..04244599
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/tests/ipc.test.ts
+@@ -0,0 +1,29 @@
++import { describe, expect, it } from 'vitest';
++import { childMessageSchema, parentMessageSchema, parseFrame, MAX_FRAME_BYTES } from '../src/ipc.js';
++
++const envelope = { protocolVersion: 1, domainId: 'domain', generation: 3 };
++
++describe('DSH process IPC schema boundary', () => {
++  it('rejects nested notification drift rather than advertising a fabricated JSON-RPC envelope', () => {
++    expect(parseFrame(childMessageSchema, { ...envelope, type: 'event', eventSeq: 1, kind: 'notification', payload: { jsonrpc: '1.0', method: 'session.event', extra: true } })).toBeUndefined();
++  });
++  it('rejects malformed and unknown stream fields before they can advance sequence', () => {
++    expect(parseFrame(childMessageSchema, { ...envelope, type: 'event', eventSeq: 1, kind: 'stream', payload: { streamId: 'native', event: 'chunk', chunkBase64: 'not base64!!', unknown: true } })).toBeUndefined();
++  });
++  it('preserves absent Remote item values and requires exact Peer-scoped failure envelopes', () => {
++    const frame = { ...envelope, type: 'event', eventSeq: 1, kind: 'stream' };
++    expect(parseFrame(childMessageSchema, { ...frame, payload: { peerId: 'peer', streamId: 'remote', event: 'data' } })).toMatchObject({ payload: { event: 'data' } });
++    expect(parseFrame(childMessageSchema, { ...frame, payload: { peerId: 'peer', streamId: 'remote', event: 'error', error: { code: 'native/failure', message: 'failed', details: {} } } })).toBeDefined();
++    expect(parseFrame(childMessageSchema, { ...frame, payload: { peerId: 'peer', streamId: 'remote', event: 'data', unknown: true } })).toBeUndefined();
++    expect(parseFrame(childMessageSchema, { ...frame, payload: { peerId: 'peer', streamId: 'remote', event: 'error', error: 'changed native error' } })).toBeUndefined();
++  });
++  it('refuses unsafe sequence ids, unknown frame fields and oversized JSON messages', () => {
++    expect(parseFrame(childMessageSchema, { ...envelope, type: 'result', requestId: Number.MAX_SAFE_INTEGER + 1, result: null })).toBeUndefined();
++    expect(parseFrame(childMessageSchema, { ...envelope, type: 'ready', runtimeVersion: '0.2.2-rc.3', credentials: 'must-not-cross' })).toBeUndefined();
++    expect(parseFrame(childMessageSchema, { ...envelope, type: 'result', requestId: 1, result: 'x'.repeat(MAX_FRAME_BYTES) })).toBeUndefined();
++  });
++  it('rejects non-JSON host data and invalid binary request bodies before sending to native Connection', () => {
++    expect(parseFrame(parentMessageSchema, { ...envelope, type: 'host-result', hostRequestId: 1, result: undefined })).toBeUndefined();
++    expect(parseFrame(parentMessageSchema, { ...envelope, type: 'request', requestId: 1, request: { kind: 'fetch', path: '/api', method: 'POST', bodyBase64: '%%%invalid' } })).toBeUndefined();
++  });
++});
+diff --git a/apps/zcode-cli/packages/dsh-runtime/tests/package.test.ts b/apps/zcode-cli/packages/dsh-runtime/tests/package.test.ts
+new file mode 100644
+index 00000000..8cbf74e3
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/tests/package.test.ts
+@@ -0,0 +1,9 @@
++import { createRequire } from 'node:module';
++import { fileURLToPath } from 'node:url';
++import { expect, it } from 'vitest';
++
++it('lets the trusted launcher resolve distribution metadata without importing native runtime code', () => {
++  const manifest = new URL('../package.json', import.meta.url);
++  const require = createRequire(manifest);
++  expect(require.resolve('@zcode/dsh-runtime/package.json')).toBe(fileURLToPath(manifest));
++});
+diff --git a/apps/zcode-cli/packages/dsh-runtime/tests/process-lifetime.test.ts b/apps/zcode-cli/packages/dsh-runtime/tests/process-lifetime.test.ts
+new file mode 100644
+index 00000000..4ca3478c
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/tests/process-lifetime.test.ts
+@@ -0,0 +1,9 @@
++import { expect, it } from 'vitest';
++
++it.each(['win32', 'freebsd'])('rejects unsupported native process ownership on %s before activation', async platform => {
++  const adapter = await import('../dist/process-lifetime.js').catch(() => ({}));
++  expect(adapter).toHaveProperty('assertProcessLifetimePlatform', expect.any(Function));
++  expect(() => (adapter as typeof import('../dist/process-lifetime.js')).assertProcessLifetimePlatform(platform)).toThrow(expect.objectContaining({
++    code: 'DSH_DOMAIN_PLATFORM_UNSUPPORTED',
++  }));
++});
+diff --git a/apps/zcode-cli/packages/dsh-runtime/tsconfig.json b/apps/zcode-cli/packages/dsh-runtime/tsconfig.json
+new file mode 100644
+index 00000000..0b443d65
+--- /dev/null
++++ b/apps/zcode-cli/packages/dsh-runtime/tsconfig.json
+@@ -0,0 +1,20 @@
++{
++  "compilerOptions": {
++    "module": "NodeNext",
++    "moduleResolution": "NodeNext",
++    "target": "ES2022",
++    "lib": ["ES2023", "DOM"],
++    "outDir": "./dist",
++    "rootDir": "./src",
++    "declaration": true,
++    "declarationMap": true,
++    "esModuleInterop": true,
++    "forceConsistentCasingInFileNames": true,
++    "strict": true,
++    "noUncheckedIndexedAccess": true,
++    "skipLibCheck": true,
++    "types": ["node"]
++  },
++  "include": ["src/**/*"],
++  "exclude": ["node_modules", "dist"]
++}
+diff --git a/scripts/test/cli-lint-admission.test.mjs b/scripts/test/cli-lint-admission.test.mjs
+index 449c34ee..04b7d549 100644
+--- a/scripts/test/cli-lint-admission.test.mjs
++++ b/scripts/test/cli-lint-admission.test.mjs
+@@ -1,5 +1,11 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
++import { execFile } from "node:child_process";
++import { readFile, writeFile, rm, mkdir, mkdtemp } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { promisify } from "node:util";
++import { fileURLToPath } from "node:url";
+ import { classifyLintDiagnostics, parseLintCommand } from "../cli-lint-admission.mjs";
+ 
+ test("只接纳原样上游的行数诊断，其他错误与修改过的文件仍阻断", () => {
+@@ -18,6 +24,29 @@ test("只接纳原样上游的行数诊断，其他错误与修改过的文件
+   assert.deepEqual(result.warnings, [diagnostics[3]]);
+ });
+ 
++test("runtime 清单的实际 lint 参数扫描源文件并阻断 801 行新源码", async () => {
++  const root = await mkdtemp(join(tmpdir(), "zcode-runtime-lint-"));
++  const cwd = join(root, "apps/zcode-cli/packages/dsh-runtime");
++  const manifest = JSON.parse(await readFile(new URL("../../apps/zcode-cli/packages/dsh-runtime/package.json", import.meta.url), "utf8"));
++  const fixture = join(cwd, "src/lint-admission-probe.ts");
++  const args = [...parseLintCommand(manifest.scripts.lint), "--format", "json"];
++  const exec = promisify(execFile);
++  await mkdir(join(cwd, "src"), { recursive: true });
++  await mkdir(join(cwd, "tests"));
++  await writeFile(join(root, ".oxlintrc.json"), await readFile(new URL("../../.oxlintrc.json", import.meta.url)));
++  await writeFile(fixture, `${Array.from({ length: 801 }, (_, index) => `export const line${index} = ${index};`).join("\n")}\n`);
++  try {
++    let result;
++    try { result = await exec(fileURLToPath(new URL("../../node_modules/.bin/oxlint", import.meta.url)), args, { cwd }); }
++    catch (error) { result = error; }
++    assert.ok(!result.stdout.startsWith("No files found"), "runtime lint 必须扫描真实源码，不能被根 ignorePatterns 跳过");
++    const report = JSON.parse(result.stdout);
++    assert.ok(report.number_of_files > 0, "必须扫描真实源码，不能把零文件当作通过");
++    assert.equal(result.code, 1);
++    assert.ok(report.diagnostics.some(item => item.filename.endsWith("lint-admission-probe.ts") && item.code === "eslint(max-lines)" && item.severity === "error"));
++  } finally { await rm(root, { recursive: true, force: true }); }
++});
++
+ test("保留包原有参数；不默默绕过未知或复合命令", () => {
+   assert.deepEqual(parseLintCommand("oxlint src tests --no-ignore"), [
+     "src",

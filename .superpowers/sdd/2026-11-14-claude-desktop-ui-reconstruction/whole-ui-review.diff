@@ -1,0 +1,1651 @@
+diff --git a/DESIGN.md b/DESIGN.md
+index c450aa59..6155c4b5 100644
+--- a/DESIGN.md
++++ b/DESIGN.md
+@@ -1,4 +1,22 @@
+-# ZCode Design System
++# XBuild Design System
++
++Independent shared design system for the actual XBuild desktop and Web application.
++
++## Claude Desktop reconstruction baseline (2026-11-14)
++
++The current presentation specification is [Desktop reconstruction](docs/superpowers/specs/2026-11-14-claude-desktop-ui-reconstruction-design.md), based on legally accessible static measurements from Claude Desktop 5.11492.5. Native CDS, Web and rollout-specific styles coexist in that client; the [measurement inventory](docs/design/claude-desktop-reconstruction/reference-measurements.json) is evidence, not proof of the active branch or a second product theme source. Do not copy closed source, proprietary fonts or official brand assets.
++
++Use the existing live XBuild components, hooks and runtime projections. Retain every registered configuration, tool, pane, provider and plugin capability. Do not build a replacement mock chat application. The XBuild name remains visible.
++
++The reconstruction uses a neutral native-desktop surface hierarchy, compact sidebar controls, a shared reading/composer rail and restrained transitions. Normal panels must have defined semantic surfaces rather than inheriting full-window transparency; native window material remains a platform-owned setting. The following reconstruction roles supersede historical geometry/color suggestions elsewhere in this document:
++
++- Geometry: `--desktop-sidebar-width`, `--desktop-header-height`, `--desktop-reading-width`, `--desktop-composer-radius` and the `--spacing-desktop-*` utilities. User-customized layout widths and original persistence owners remain authoritative.
++- Voice: `font-voice` with `text-ui-welcome` (and its compact role) is reserved for the real new-draft greeting. Use legally available system serif fallbacks, not copied Anthropic fonts or decorative brand background art.
++- Reading: `text-ui-prose` is reserved for assistant prose; surrounding controls still use the existing `text-ui-*` interface roles. Code, Diff and terminal keep independent numeric settings.
++- Motion: `--desktop-duration-fast`, `--desktop-duration-snap`, `--desktop-duration-base`, `--desktop-duration-layout`; reduce nonessential transitions under `prefers-reduced-motion` without altering runtime event timing.
++- Surface/focus/shadow values live only in [styles.css](packages/ui/src/styles.css). Reusable component-role styling lives in [desktop-design-system.css](packages/ui/src/desktop-design-system.css). Never style by test IDs.
++
++Official same-state screenshot acquisition is currently permission/auth limited. Do not claim pixel parity from static tokens, OSS screenshots, a component fixture or a comparison without verified metadata.
+ 
+ Portable design system for AI-assisted UI work in this repository.
+ 
+@@ -14,6 +32,7 @@ This file is meant for coding agents. When generating or editing UI in this repo
+ The dedicated `text-ui-*` scale is a mandatory repository-wide constraint for application interface typography:
+ 
+ - UI components must use `text-ui-xl`, `text-ui-lg`, `text-ui-base`, `text-ui-caption`, `text-ui-sm`, or `text-ui-xs`.
++- The reconstruction adds restricted `text-ui-prose` for assistant reading content and `text-ui-welcome` / `text-ui-welcome-compact` for the real draft greeting. They are declared roles, not general replacements for the interface scale.
+ - The shared Settings section heading may use the dedicated `text-ui-settings-title` / `lg:text-ui-settings-title-lg` role defined below.
+ - Do not introduce Tailwind's built-in `text-base`, `text-sm`, or `text-xs` for application UI.
+ - Do not introduce arbitrary UI font sizes such as `text-[13px]` or inline `font-size` values.
+@@ -328,7 +347,7 @@ Markdown rendered through the shared assistant response uses a reading-oriented
+ - **Body**: `text-ui-base`
+ - **Links**: `text-ui-base`
+ - **Inline code**: `font-mono text-ui-sm`
+-- **Code block body**: default `14px`, configurable through code preview settings
++- **Code block body**: use the independent `codePreviewSettings.fontSizePx` setting. The shared response fallback is `12px`; standalone `CodeBlock` defaults to `14px`. Interface font scaling must not overwrite either content setting.
+ - **Code block header**: `text-ui-base`
+ - **Tables**: `text-ui-base`
+ - **h1**: `text-ui-xl`
+diff --git a/docs/ui/zai-themes.md b/docs/ui/zai-themes.md
+index 2c654ad2..a71587f9 100644
+--- a/docs/ui/zai-themes.md
++++ b/docs/ui/zai-themes.md
+@@ -1,5 +1,16 @@
+ # Zai Themes
+ 
++## XBuild Desktop reconstruction（2026-11-14）
++
++当前视觉由 [Desktop reconstruction spec](../superpowers/specs/2026-11-14-claude-desktop-ui-reconstruction-design.md) 接管。
++保留 `system` / `zai-light` / `zai-dark` 持久化 ID 和旧 light/dark 规范化，不创建新的 theme owner。
++这些兼容 ID 现在承载 XBuild 的中性 CDS-referenced presentation；不表示仍使用历史 Zai 品牌色。
++`styles.css` 是产品数值唯一来源，普通内容 panel 使用确定的不透明 semantic surface，窗口外沿的原生材质仍通过既有平台设置控制。
++Popover/Menu 使用各自的 surface、border、shadow 与 motion role，不把所有 `.bg-popover` 强制处理为毛玻璃。
++保留 `applyingBroadcast`、nativeTheme gate、手机独立偏好与 color-scheme/theme-color 首屏同步；所有组件在现行双主题验收。
++
++以下记录为原主题接入与兼容背景；数值意图以当前 spec/CSS 为准。
++
+ ## 目标
+ 
+ 新增 `zai-light` 与 `zai-dark` 两套品牌主题，并由它们接管用户可见的 Light Theme / Dark Theme。
+diff --git a/packages/ui/src/AssistantPreviewCards.tsx b/packages/ui/src/AssistantPreviewCards.tsx
+index 6f700c95..7970a7d7 100644
+--- a/packages/ui/src/AssistantPreviewCards.tsx
++++ b/packages/ui/src/AssistantPreviewCards.tsx
+@@ -295,7 +295,7 @@ function AssistantPreviewCardRow({
+     <OpenSplitButton
+       renderCard={(button, { handlePreview, canPreview }) => (
+         <div
+-          className="relative flex w-full items-center gap-3 rounded-xl border border-card-border bg-card p-3 pr-4 text-foreground"
++          className="xb-artifact-card relative flex w-full min-w-0 items-center gap-3 border border-card-border bg-card p-3 pr-4 text-foreground"
+           data-preview-card-title={card.title}
+           data-zcode-stream-animate="true"
+           style={
+@@ -309,7 +309,7 @@ function AssistantPreviewCardRow({
+               一次点击只会命中其中一个目标，不会触发两次预览。 */}
+           <button
+             type="button"
+-            className="absolute inset-0 cursor-pointer rounded-xl disabled:pointer-events-none disabled:cursor-default"
++            className="absolute inset-0 cursor-pointer rounded-lg disabled:pointer-events-none disabled:cursor-default"
+             aria-label={intl.formatMessage(
+               { id: "chat.previewCards.openCard" },
+               { title: card.title },
+@@ -319,18 +319,18 @@ function AssistantPreviewCardRow({
+           />
+           <div className="flex size-11 shrink-0 items-center justify-center rounded-md bg-background text-foreground-subtle">
+             {!renderAsFile && card.type === "website" ? (
+-              <GlobeIcon className="size-6" />
++              <GlobeIcon className="size-4" />
+             ) : descriptor ? (
+-              <FileDisplayIcon src={descriptor.fileIconSrc} size={24} />
++              <FileDisplayIcon src={descriptor.fileIconSrc} size={16} />
+             ) : (
+-              <FileTextIcon className="size-6" />
++              <FileTextIcon className="size-4" />
+             )}
+           </div>
+           <div className="min-w-0 flex flex-1 flex-col gap-1">
+-            <div className="truncate text-ui-base font-medium leading-5">{card.title}</div>
+-            <div className="truncate text-ui-base leading-5 text-foreground-subtlest">
+-              {subtitle}
++            <div className="truncate text-ui-base font-medium leading-5" title={card.title}>
++              {card.title}
+             </div>
++            <div className="truncate text-ui-sm leading-5 text-foreground-subtle">{subtitle}</div>
+           </div>
+           <div className="relative z-10 shrink-0">{button}</div>
+         </div>
+diff --git a/packages/ui/src/DesktopTopOverlay.tsx b/packages/ui/src/DesktopTopOverlay.tsx
+index 8360c880..256f10f6 100644
+--- a/packages/ui/src/DesktopTopOverlay.tsx
++++ b/packages/ui/src/DesktopTopOverlay.tsx
+@@ -106,7 +106,8 @@ export function DesktopTopOverlay({
+       <div
+         style={topOverlayWidthStyle}
+         className={cn(
+-          "@container/topoverlayer pointer-events-none absolute h-14 flex left-0 top-0 z-20 w-fit",
++          "@container/topoverlayer pointer-events-none absolute flex items-center left-0 top-0 z-20 w-fit",
++          isMacDesktop ? "xb-top-overlay" : "h-desktop-header",
+           // 工具组计入各平台顶部留白和 1px 边框，与 Header 中心线对齐。
+           usesCustomCaptionArea && "mt-px",
+           isWindowsDesktop ? "top-1.5" : isLinuxDesktop && "top-1",
+@@ -118,13 +119,10 @@ export function DesktopTopOverlay({
+             ...windowsTopOverlayPaddingStyle,
+           }}
+           className={cn(
+-            "flex items-center",
+-            isMacDesktop && "h-14",
+-            usesCustomCaptionArea && "h-12",
++            "flex h-desktop-header items-center",
+             // Windows/Linux 工具组计入 4px 外沿留白和 1px 边框，较 8px 左边距右移 5px。
+             usesCustomCaptionArea && "pl-3 ml-px",
+-            isMacDesktop &&
+-              (isMacFullscreen ? (!isSidebarVisible ? "pl-5 pt-1" : "pl-3 pt-1") : "pt-1"),
++            isMacDesktop && isMacFullscreen && (!isSidebarVisible ? "pl-5" : "pl-3"),
+           )}
+         >
+           <div
+diff --git a/packages/ui/src/DesktopWindowFrame.tsx b/packages/ui/src/DesktopWindowFrame.tsx
+index fe14c492..fe595aa8 100644
+--- a/packages/ui/src/DesktopWindowFrame.tsx
++++ b/packages/ui/src/DesktopWindowFrame.tsx
+@@ -36,7 +36,7 @@ export const DesktopWindowFrame = memo(function DesktopWindowFrameComponent({
+       className={cn(
+         // 手机浏览器的 100vh 会把地址栏区域算进页面高度，
+         // 远控页底部输入框容易被挤到可视区外。动态视口高度能跟随浏览器 chrome 收放，桌面端视觉不变。
+-        "flex h-dvh flex-col overflow-hidden border-border text-foreground",
++        "xb-desktop-frame flex h-dvh flex-col overflow-hidden border-border text-foreground",
+         // Linux BrowserWindow 的不透明底色会把最外层恢复为直角。
+         // 外壳 16px 与内层 12px 面板及 4px inset 构成同心圆。Linux 合成器在原生拖拽/缩放时
+         // 可能短暂丢失 overflow 圆角，额外使用同半径 clip-path 固定合成裁切；最大化时两者一起归零。
+diff --git a/packages/ui/src/ModelConfigSelect.tsx b/packages/ui/src/ModelConfigSelect.tsx
+index 7cce03e6..d8340343 100644
+--- a/packages/ui/src/ModelConfigSelect.tsx
++++ b/packages/ui/src/ModelConfigSelect.tsx
+@@ -578,12 +578,12 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
+       ) : null}
+       {triggerBadge}
+       {pending ? (
+-        <LoaderIcon className="pointer-events-none size-3.5 animate-spin text-foreground" />
++        <LoaderIcon className="pointer-events-none size-4 shrink-0 animate-spin text-foreground" />
+       ) : null}
+       {!pending && (
+         <ChevronDownIcon
+           className={cn(
+-            "pointer-events-none size-3.5 text-foreground-subtle",
++            "pointer-events-none size-4 shrink-0 text-foreground-subtle",
+             indicatorClassName,
+             composerOptions && "group-data-[composer-compact=true]/combined:hidden",
+           )}
+@@ -618,7 +618,8 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
+         data-composer-collapse-priority={composerOptions ? "3" : undefined}
+         onClick={guideTooltipOpen ? onGuideTooltipDismiss : undefined}
+         className={cn(
+-          "w-fit justify-between gap-1 rounded-lg pl-2 pr-1.5 text-ui-base whitespace-nowrap",
++          // 原因：长模型名称的固有宽度会把触发器推到 rail 外；限制按钮而保留原滚动标签与选择链路。
++          "w-fit min-w-0 max-w-full justify-between gap-1 rounded-lg pl-2 pr-1.5 text-ui-base whitespace-nowrap",
+           triggerClassName,
+           composerOptions && "group/combined relative",
+           showSelectionLabel &&
+diff --git a/packages/ui/src/OpenSplitButton.tsx b/packages/ui/src/OpenSplitButton.tsx
+index 1839239f..539c856f 100644
+--- a/packages/ui/src/OpenSplitButton.tsx
++++ b/packages/ui/src/OpenSplitButton.tsx
+@@ -389,7 +389,7 @@ export function OpenSplitButton({
+   const button = (
+     <DropdownMenu onOpenChange={(open) => open && void loadEditors()}>
+       <div
+-        className="flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"
++        className="xb-open-split flex h-7 shrink-0 items-center overflow-hidden border border-border bg-input transition-all hover:border-border-hover"
+         onClick={stopEventPropagation}
+         onPointerDown={stopEventPropagation}
+       >
+@@ -420,12 +420,12 @@ export function OpenSplitButton({
+               type="button"
+               variant="ghost"
+               size="icon-md"
+-              className="!w-5 rounded-none border-0 text-foreground-subtlest"
++              className="w-6 shrink-0 rounded-none border-0 text-foreground-subtle"
+               aria-label={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
+               title={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
+               onClick={stopEventPropagation}
+             >
+-              <ChevronDownIcon className="size-3.5" />
++              <ChevronDownIcon className="size-4" />
+             </Button>
+           </DropdownMenuTrigger>
+         )}
+diff --git a/packages/ui/src/PreviewPane.tsx b/packages/ui/src/PreviewPane.tsx
+index 0fab696f..2de947ea 100644
+--- a/packages/ui/src/PreviewPane.tsx
++++ b/packages/ui/src/PreviewPane.tsx
+@@ -1551,7 +1551,7 @@ export function PreviewPane({
+   const header = (
+     <div
+       className={cn(
+-        "flex h-10 min-w-0 shrink-0 items-center gap-2",
++        "xb-preview-header flex min-w-0 shrink-0 items-center gap-2",
+         !headerContainer && "bg-surface/30",
+         !headerContainer && showDocumentHeaderDivider && "border-b border-border",
+       )}
+@@ -1571,20 +1571,22 @@ export function PreviewPane({
+             <span className="shrink-0 text-foreground-subtle">{breadcrumb.rootLabel}</span>
+           ) : null}
+           {breadcrumb?.rootLabel ? (
+-            <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-subtlest" />
++            <ChevronRightIcon className="size-4 shrink-0 text-foreground-subtlest" />
+           ) : null}
+           {breadcrumb?.parentSegments.map((segment, index) => (
+             <Fragment key={`${segment}-${index}`}>
+               <span className="shrink-0">{segment}</span>
+-              <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-subtlest" />
++              <ChevronRightIcon className="size-4 shrink-0 text-foreground-subtlest" />
+             </Fragment>
+           ))}
+ 
+           <span className="inline-flex min-w-0 items-center gap-1 text-foreground">
+             {breadcrumb?.fileIconSrc ? (
+-              <FileDisplayIcon src={breadcrumb.fileIconSrc} size={14} className="shrink-0" />
++              <FileDisplayIcon src={breadcrumb.fileIconSrc} size={16} className="shrink-0" />
+             ) : null}
+-            <span className="truncate">{breadcrumb?.fileLabel ?? source.title}</span>
++            <span className="truncate" title={source.path ?? source.title}>
++              {breadcrumb?.fileLabel ?? source.title}
++            </span>
+           </span>
+         </div>
+       </div>
+@@ -1605,7 +1607,7 @@ export function PreviewPane({
+               id: "codeViewer.openSourcePreview",
+             })}
+           >
+-            <FileCode2Icon className="size-3.5" data-icon="inline-start" />
++            <FileCode2Icon className="size-4" data-icon="inline-start" />
+             <span>
+               {intl.formatMessage({
+                 id: "codeViewer.openSourcePreview",
+@@ -1625,7 +1627,7 @@ export function PreviewPane({
+                 aria-label={intl.formatMessage({ id: "common.more" })}
+                 title={intl.formatMessage({ id: "common.more" })}
+               >
+-                <Ellipsis className="size-3.5" />
++                <Ellipsis className="size-4" />
+               </Button>
+             </DropdownMenuTrigger>
+             <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-1rem)]">
+@@ -1655,7 +1657,7 @@ export function PreviewPane({
+   return (
+     <aside
+       data-testid={TID_PREVIEW_PANE}
+-      className="flex h-full flex-col overflow-hidden bg-background"
++      className="flex h-full min-w-0 flex-col overflow-hidden bg-background"
+     >
+       {headerContainer ? createPortal(header, headerContainer) : header}
+       <div className="min-h-0 flex-1">
+diff --git a/packages/ui/src/SettingsPage.tsx b/packages/ui/src/SettingsPage.tsx
+index 73d918cf..1ccbb386 100644
+--- a/packages/ui/src/SettingsPage.tsx
++++ b/packages/ui/src/SettingsPage.tsx
+@@ -1548,7 +1548,7 @@ export function SettingsPage({
+           {usesInlineWindowControls ? (
+             <div
+               className={cn(
+-                "absolute z-30 mt-px mr-px flex h-12 items-center gap-0.5 px-2 pointer-events-auto [app-region:no-drag]",
++                "absolute z-30 mt-px mr-px flex h-desktop-header items-center gap-0.5 px-2 pointer-events-auto [app-region:no-drag]",
+                 // 外沿留白变化后，悬浮操作组也必须同步，否则与内容 Header 错位。
+                 isWindowsDesktop ? "right-1.5 top-1.5" : "right-1 top-1",
+               )}
+@@ -1560,7 +1560,7 @@ export function SettingsPage({
+               <DesktopWindowControls />
+             </div>
+           ) : null}
+-          <aside className="min-w-0">
++          <aside className="xb-settings-nav min-w-0">
+             <div className="flex h-full flex-col">
+               <div className="h-12 [app-region:drag]"></div>
+               <div className="px-2 pb-3 pt-3">
+@@ -1725,7 +1725,7 @@ export function SettingsPage({
+             <div
+               data-settings-panel-frame="true"
+               className={cn(
+-                "relative flex flex-col min-h-0 h-full border border-border bg-background",
++                "xb-settings-panel relative flex flex-col min-h-0 h-full border border-border bg-background",
+                 // 直接写像素圆角会绕过设计 token；设置页与工作区统一复用 rounded-md（默认 6px）。
+                 isWindowsDesktop ? "rounded-md" : "rounded-xl",
+               )}
+@@ -1751,7 +1751,7 @@ export function SettingsPage({
+                 sectionLabel={settingsBreadcrumbSectionLabel}
+               >
+                 <div className="flex min-h-0 flex-1 flex-col">
+-                  <div className="flex h-12 shrink-0">
++                  <div className="flex h-desktop-header shrink-0">
+                     <div
+                       // Settings 窄布局会像左侧导航一样在 max-lg 收成 icon rail。
+                       // 此时外层已经提供 max-lg:h-16 的顶部拖拽/避让区，内层 h-10 再保留会把内容额外压低。
+diff --git a/packages/ui/src/TaskListItem.tsx b/packages/ui/src/TaskListItem.tsx
+index 69be23b7..cceeafbc 100644
+--- a/packages/ui/src/TaskListItem.tsx
++++ b/packages/ui/src/TaskListItem.tsx
+@@ -256,6 +256,7 @@ export const MemoTaskItem = memo(function TaskListItem({
+         id: taskAttention.kind === "userInput" ? "taskList.userInputTag" : "taskList.permissionTag",
+       })
+     : null;
++  // 原因：实时 attention 与 pendingInteraction 都表示等待确认，两个布局统一使用确认色而非成功色。
+   const taskAttentionDisplay =
+     taskAttention && taskAttentionLabel && taskAttention.count > 1
+       ? intl.formatMessage(
+@@ -423,7 +424,7 @@ export const MemoTaskItem = memo(function TaskListItem({
+   ) : null;
+   const changeSummaryNode =
+     !hasPendingInteraction && taskChangeSummary ? (
+-      <span className="shrink-0 text-ui-base">
++      <span className="shrink-0 text-ui-caption">
+         {taskChangeSummary.added > 0 ? (
+           <span className="text-diff-added">+{taskChangeSummary.added}</span>
+         ) : null}
+@@ -471,9 +472,9 @@ export const MemoTaskItem = memo(function TaskListItem({
+           {isRemoteTask ? (
+             // 本地和远端 task 混排时，统一 archive 图标无法提示操作会落在哪个 sqlite。
+             // 远端任务使用 cloud 语义图标，避免用户误把远端归档当成本地归档。
+-            <CloudUpload className="h-3.5 w-3.5" />
++            <CloudUpload className="size-4" />
+           ) : (
+-            <Archive className="h-3.5 w-3.5" />
++            <Archive className="size-4" />
+           )}
+         </TaskRowActionButton>
+       )}
+@@ -503,7 +504,7 @@ export const MemoTaskItem = memo(function TaskListItem({
+           });
+         }}
+       >
+-        <ListTree className="size-3.5" />
++        <ListTree className="size-4" />
+       </TaskRowActionButton>
+     ) : null;
+   const taskActionGroupNode =
+@@ -524,7 +525,7 @@ export const MemoTaskItem = memo(function TaskListItem({
+         event.stopPropagation();
+       }}
+       onClick={handleTogglePin}
+-      className="inline-flex size-4 min-w-0 rounded-sm p-0 text-foreground-subtle !bg-transparent hover:text-foreground"
++      className="inline-flex size-5 min-w-0 rounded-sm p-0 text-foreground-subtle !bg-transparent hover:text-foreground"
+       aria-label={intl.formatMessage({
+         id: isPinned ? "taskList.unpin" : "taskList.pin",
+       })}
+@@ -567,13 +568,13 @@ export const MemoTaskItem = memo(function TaskListItem({
+         }
+       }}
+       className={cn(
+-        "group/task-item flex cursor-pointer gap-2 rounded-lg pl-2.5 pr-1 py-1 transition-[background-color,border-color,box-shadow]",
+-        // 默认行 32px 时前置槽整行居中；长出工作流运行行后行体是两行的纵向列，槽改为对齐首行。
++        "xb-sidebar-row group/task-item flex cursor-pointer gap-2 pl-2.5 pr-1 focus-visible:bg-selected",
++        // 原因：旧 py-1 与标题 h-6 把 compact 行撑至 32px；首行改用共享最小高度，多行仍由内容撑高。
+         variant === "timeline"
+           ? "items-start py-1.5"
+           : hasWorkflowRunLines
+-            ? "items-start"
+-            : "items-center",
++            ? "items-start py-0"
++            : "items-center py-0",
+         isActive ? "bg-selected" : hoverEnabled && "hover:bg-surface-hover",
+       )}
+     >
+@@ -584,8 +585,12 @@ export const MemoTaskItem = memo(function TaskListItem({
+       <div
+         className={cn(
+           "relative flex size-4 shrink-0 items-center justify-center",
+-          // 行体是纵向列（标题行 + 运行行）时前置槽对齐首行而不是整行：默认 24px 首行居中 = 上留 4px。
+-          variant === "timeline" ? "mt-0.5" : hasWorkflowRunLines ? "mt-1" : undefined,
++          // 多行内容的状态槽保持对齐标题通道，不随运行行整体下移。
++          variant === "timeline"
++            ? "mt-0.5"
++            : hasWorkflowRunLines
++              ? "mt-1 max-md:mt-3.5"
++              : undefined,
+         )}
+       >
+         <span
+@@ -646,7 +651,7 @@ export const MemoTaskItem = memo(function TaskListItem({
+             ) : null}
+             {remoteConnectionBadge}
+             <TaskTitleOverflowText
+-              className="text-ui-base text-foreground"
++              className="text-ui-caption text-foreground max-md:text-ui-base"
+               title={taskTitleWithChanges}
+             >
+               {/* Bugfix: task 标题之前使用 truncate，会在长标题末尾显示省略号；
+@@ -660,12 +665,12 @@ export const MemoTaskItem = memo(function TaskListItem({
+                 onSnoozeCountdown={snoozeInteractionAutoResolution}
+               />
+             ) : taskAttentionDisplay ? (
+-              <Badge className="h-5 shrink-0 border-transparent bg-success/14 px-2 text-ui-base font-medium text-success dark:bg-success/18">
++              <Badge className="h-5 shrink-0 border-transparent bg-interaction-confirmation-surface px-2 text-ui-sm font-medium text-interaction-confirmation-foreground">
+                 {taskAttentionDisplay}
+               </Badge>
+             ) : null}
+           </div>
+-          <div className="flex min-w-0 items-center justify-between gap-2 text-ui-base text-foreground-subtle h-6">
++          <div className="flex min-w-0 items-center justify-between gap-2 text-ui-sm text-foreground-subtle h-6">
+             <div className="flex min-w-0 items-center gap-1.5">
+               <span className="truncate" data-task-workspace-label="true">
+                 {workspaceLabel}
+@@ -726,7 +731,7 @@ export const MemoTaskItem = memo(function TaskListItem({
+       ) : (
+         <div className="flex min-w-0 flex-1 flex-col">
+           <div className="flex min-w-0 items-center gap-2">
+-            <div className="relative min-w-0 flex h-6 flex-1 flex-wrap items-center gap-1.5">
++            <div className="relative flex min-h-desktop-sidebar-row min-w-0 flex-1 flex-wrap items-center gap-1.5 max-md:min-h-[var(--desktop-touch-row-height)]">
+               {isMobileActive && !shouldSuppressWorkspaceTaskMetadata ? (
+                 <ControlHintTooltip
+                   title={intl.formatMessage({ id: "taskList.mobileActive" })}
+@@ -752,7 +757,7 @@ export const MemoTaskItem = memo(function TaskListItem({
+               {/* 默认行与 timeline 共用远程断连投影，工作流多行布局不改变连接状态。 */}
+               {remoteConnectionBadge}
+               <TaskTitleOverflowText
+-                className="text-ui-base text-foreground"
++                className="text-ui-caption text-foreground max-md:text-ui-base"
+                 title={taskTitleWithChanges}
+               >
+                 {/* Bugfix: 默认 workspace task item 和 timeline item 共享标题溢出规则；
+@@ -777,7 +782,7 @@ export const MemoTaskItem = memo(function TaskListItem({
+                   onSnoozeCountdown={snoozeInteractionAutoResolution}
+                 />
+               ) : taskAttentionDisplay ? (
+-                <Badge className="h-5 shrink-0 border-transparent bg-success/14 px-2 text-ui-sm font-medium text-success dark:bg-success/18">
++                <Badge className="h-5 shrink-0 border-transparent bg-interaction-confirmation-surface px-2 text-ui-sm font-medium text-interaction-confirmation-foreground">
+                   {taskAttentionDisplay}
+                 </Badge>
+               ) : null}
+diff --git a/packages/ui/src/ToolCallBlocks/ToolSummaryRow.tsx b/packages/ui/src/ToolCallBlocks/ToolSummaryRow.tsx
+index 771a65db..18e6dbb2 100644
+--- a/packages/ui/src/ToolCallBlocks/ToolSummaryRow.tsx
++++ b/packages/ui/src/ToolCallBlocks/ToolSummaryRow.tsx
+@@ -179,7 +179,7 @@ export function ToolSummaryRow(props: ToolSummaryRowProps) {
+         aria-label={action.ariaLabel}
+         onClick={action.onActivate}
+         onKeyDown={(event) => handleToolSummaryActionKeyDown(event, action.onActivate)}
+-        className="group/tool-summary inline-flex max-w-full cursor-pointer items-center gap-2 self-start text-left text-ui-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
++        className="xb-tool-summary group/tool-summary inline-flex max-w-full cursor-pointer items-center gap-2 self-start text-left text-ui-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+         title={title}
+       >
+         {sharedContent}
+@@ -206,7 +206,7 @@ export function ToolSummaryRow(props: ToolSummaryRowProps) {
+             event.preventDefault();
+             event.currentTarget.click();
+           }}
+-          className="group/tool-summary inline-flex max-w-full cursor-pointer items-center gap-2 self-start text-left text-ui-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
++          className="xb-tool-summary group/tool-summary inline-flex max-w-full cursor-pointer items-center gap-2 self-start text-left text-ui-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+           title={title}
+         >
+           {sharedContent}
+@@ -226,7 +226,7 @@ export function ToolSummaryRow(props: ToolSummaryRowProps) {
+   return (
+     <div
+       data-testid={testId(TID_TOOL_SUMMARY_TRIGGER, toolId)}
+-      className="group/tool-summary cursor-default flex w-full items-center gap-2 text-left text-ui-base transition-colors focus-visible:outline-none"
++      className="xb-tool-summary group/tool-summary cursor-default flex w-full items-center gap-2 text-left text-ui-base transition-colors focus-visible:outline-none"
+       title={title}
+     >
+       {sharedContent}
+diff --git a/packages/ui/src/WorkspaceHeader.tsx b/packages/ui/src/WorkspaceHeader.tsx
+index 1b5ee26c..5a3cb6a1 100644
+--- a/packages/ui/src/WorkspaceHeader.tsx
++++ b/packages/ui/src/WorkspaceHeader.tsx
+@@ -160,7 +160,7 @@ export function WorkspaceHeader({
+       data-testid={TID_WORKSPACE_HEADER}
+       data-workspace-header-variant={variant}
+       className={cn(
+-        "@container/workspace-header relative flex w-full shrink-0 h-12 border-b",
++        "xb-workspace-header @container/workspace-header relative flex w-full shrink-0 h-desktop-header border-b",
+         variant === "draft" ? "border-transparent" : "border-border/50",
+       )}
+     >
+@@ -177,7 +177,7 @@ export function WorkspaceHeader({
+         className={cn(
+           // 大会话 resize trace 显示 titlebar padding 动画层会触发 scrollbar-color 非合成动画；
+           // 明确限定 transition-property 为 padding，避免 duration-300 退回默认 all。
+-          "flex h-12 flex-1 min-w-0 items-center justify-between gap-2 overflow-hidden p-2 [app-region:drag] transition-[padding] duration-300",
++          "flex h-desktop-header flex-1 min-w-0 items-center justify-between gap-2 overflow-hidden px-2 py-1 [app-region:drag] transition-[padding] duration-300",
+           // 旧 caption 菜单移除后不能继续清零右边距，否则终端按钮会贴住面板边框。
+           headerWindowControlsPaddingClass,
+         )}
+diff --git a/packages/ui/src/WorkspaceSidebar/WorkspacePurposeSection.tsx b/packages/ui/src/WorkspaceSidebar/WorkspacePurposeSection.tsx
+index 42d0c805..547d2bcb 100644
+--- a/packages/ui/src/WorkspaceSidebar/WorkspacePurposeSection.tsx
++++ b/packages/ui/src/WorkspaceSidebar/WorkspacePurposeSection.tsx
+@@ -82,8 +82,7 @@ export function WorkspacePurposeSection({
+         {/* 原因：右侧 margin 与 action padding 叠加，多出 10px；与项目行统一保留 4px。 */}
+         <div className="ml-2 mr-1 flex h-7 min-w-0 items-center">
+           <CollapsibleTrigger asChild>
+-            {/* purpose 分组标题之前使用 13px，比同级“已置顶”更小。
+-                这里统一为 section title 的 text-ui-base，避免可折叠能力改变标题层级。 */}
++            {/* 分区与列表辅助标题共用 compact role，折叠和拖拽不改变字号层级。 */}
+             <button
+               ref={setActivatorNodeRef}
+               {...attributes}
+@@ -91,7 +90,7 @@ export function WorkspacePurposeSection({
+               type="button"
+               aria-description={dragHandleLabel}
+               data-purpose-section-drag-trigger={sortableId}
+-              className="flex h-7 min-w-0 flex-1 touch-none items-center gap-1 px-2.5 text-left text-ui-base font-medium text-foreground-subtlest outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
++              className="flex h-7 min-w-0 flex-1 touch-none items-center gap-1 px-2.5 text-left text-ui-sm font-medium text-foreground-subtlest outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+             >
+               <span className="min-w-0 truncate">{title}</span>
+               {open ? (
+diff --git a/packages/ui/src/WorkspaceSidebarFooter.tsx b/packages/ui/src/WorkspaceSidebarFooter.tsx
+index f9e3e5ea..19a7e659 100644
+--- a/packages/ui/src/WorkspaceSidebarFooter.tsx
++++ b/packages/ui/src/WorkspaceSidebarFooter.tsx
+@@ -179,7 +179,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
+       </Avatar>
+       <div className="min-w-0 flex-1 overflow-hidden text-left">
+         <div className="flex min-w-0 items-center gap-1.5">
+-          <span className="min-w-0 truncate text-ui-base font-semibold text-foreground">
++          <span className="min-w-0 truncate text-ui-caption font-medium text-foreground max-md:text-ui-base">
+             {profileBadge}
+           </span>
+         </div>
+@@ -242,12 +242,11 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
+               type="button"
+               variant="ghost"
+               size={"lg"}
+-              className="min-w-0 flex-1 justify-start gap-2 overflow-hidden rounded-tl-2xl rounded-bl-2xl border-0 pl-0"
++              className="xb-profile-trigger min-w-0 flex-1 justify-start gap-2 overflow-hidden pl-0"
+               data-testid={TID_LOGIN_TRIGGER}
+               aria-label={profileBadge}
+             >
+-              {/* Bugfix: Button 默认 shrink-0 且带 whitespace-nowrap，超长用户名会把 footer 撑出 sidebar。
+-                这里让触发按钮和文本列都允许收缩，并只在用户名自身做单行截断。 */}
++              {/* 原因：保留超长名称的收缩/截断；移除 border-0 让共享焦点边框真实绘制。 */}
+               {profileContent}
+             </Button>
+           </DropdownMenuTrigger>
+diff --git a/packages/ui/src/app-shell/AnimatedSidePanePanel.tsx b/packages/ui/src/app-shell/AnimatedSidePanePanel.tsx
+index 370a217b..cdb08331 100644
+--- a/packages/ui/src/app-shell/AnimatedSidePanePanel.tsx
++++ b/packages/ui/src/app-shell/AnimatedSidePanePanel.tsx
+@@ -1053,7 +1053,7 @@ export function AnimatedSidePanePanel({
+                 <TabsList
+                   style={mobileOverlay ? undefined : captionControlsStyle}
+                   className={cn(
+-                    "flex justify-start w-full rounded-none p-0 border-0 border-b border-border/50 bg-transparent shadow-none !h-12 overflow-hidden",
++                    "xb-workspace-header flex justify-start w-full rounded-none p-0 border-0 border-b border-border/50 bg-transparent shadow-none !h-desktop-header overflow-hidden",
+                     fullView?.leadingInsetClassName,
+                     // 独立面板将标签栏移至窗口顶部，需补充窗口拖拽区域；标签和按钮仍处理自身交互。
+                     isDesktop &&
+@@ -1063,7 +1063,7 @@ export function AnimatedSidePanePanel({
+                 >
+                   <div className="flex items-center justify-start flex-1 min-w-0">
+                     {/* 与 WorkspaceHeader 的 p-2 对齐，避免切换面板后左右操作区跳动。 */}
+-                    <div className="flex h-full shrink-0 items-center p-2">
++                    <div className="flex h-full shrink-0 items-center px-2 py-1">
+                       {sidePaneTabOverview}
+                     </div>
+                     {fullView ? (
+@@ -1085,7 +1085,7 @@ export function AnimatedSidePanePanel({
+                         ref={tabsScrollViewportRef}
+                         data-side-pane-tabs-viewport=""
+                         className={cn(
+-                          "min-w-0 flex-1 overflow-x-auto !scrollbar-hide h-12 items-center",
++                          "min-w-0 flex-1 overflow-x-auto !scrollbar-hide h-desktop-header items-center",
+                           tabsScrollMaskEdges.left &&
+                             tabsScrollMaskEdges.right &&
+                             "[mask-image:linear-gradient(to_right,transparent_0%,black_16px,black_calc(100%-16px),transparent_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_16px,black_calc(100%-16px),transparent_100%)]",
+@@ -1102,7 +1102,7 @@ export function AnimatedSidePanePanel({
+                         <div
+                           ref={tabsScrollContentRef}
+                           data-side-pane-tabs-content=""
+-                          className="flex w-full gap-1 py-2.5"
++                          className="flex w-full gap-1 py-1"
+                         >
+                           <SortableContext
+                             items={visibleTabs.map((tab) => tab.id)}
+diff --git a/packages/ui/src/app-shell/WorkspaceShellLayout.tsx b/packages/ui/src/app-shell/WorkspaceShellLayout.tsx
+index ff5afde6..034d9f2e 100644
+--- a/packages/ui/src/app-shell/WorkspaceShellLayout.tsx
++++ b/packages/ui/src/app-shell/WorkspaceShellLayout.tsx
+@@ -122,7 +122,14 @@ const WEB_REMOTE_CONTROL_COLLAPSE_ONCE_SESSION_KEY =
+   "zcode:web-remote-control:collapse-navigation-once";
+ const WEB_REMOTE_CONTROL_VIEWPORT_HEIGHT_FALLBACK_PX = 800;
+ const WEB_REMOTE_CONTROL_DRAG_CLICK_THRESHOLD_PX = 4;
+-const WORKSPACE_SIDEBAR_DEFAULT_WIDTH_PX = 264;
++function readDefaultWorkspaceSidebarWidthPx(): number {
++  // 默认比例由共享 CSS 拥有；既有用户宽度和最小宽度合同不随主题重建。
++  if (typeof document === "undefined") return WORKSPACE_SIDEBAR_MIN_WIDTH_PX;
++  const value = Number.parseFloat(
++    getComputedStyle(document.documentElement).getPropertyValue("--desktop-sidebar-width"),
++  );
++  return Number.isFinite(value) && value > 0 ? value : WORKSPACE_SIDEBAR_MIN_WIDTH_PX;
++}
+ const WORKSPACE_SIDEBAR_MIN_WIDTH_PX = 264;
+ const WORKSPACE_SIDEBAR_MAX_WIDTH_RATIO = 0.5;
+ const WORKSPACE_SIDEBAR_WIDTH_STORAGE_KEY = "zcode:workspace-shell:sidebar-width-px";
+@@ -735,7 +742,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
+   const conversationAutoCollapseResizeTimerRef = useRef<number | null>(null);
+   const workspaceSidebarResizeSessionRef = useRef<WorkspaceSidebarResizeSession | null>(null);
+   const [workspaceSidebarPanelWidthPx, setWorkspaceSidebarPanelWidthPx] = useState(
+-    () => readStoredWorkspaceSidebarWidthPx() ?? WORKSPACE_SIDEBAR_DEFAULT_WIDTH_PX,
++    () => readStoredWorkspaceSidebarWidthPx() ?? readDefaultWorkspaceSidebarWidthPx(),
+   );
+   const workspaceSidebarPanelWidthPxRef = useRef(workspaceSidebarPanelWidthPx);
+   const openWorkspaceKeys = useMemo(
+@@ -2450,7 +2457,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
+         data-workspace-shell="true"
+         style={workspaceShellSplitStyle}
+         className={cn(
+-          "relative flex h-full min-h-0 w-full overflow-hidden [anchor-scope:--sidebar-task-list-divider]",
++          "xb-desktop-frame relative flex h-full min-h-0 w-full overflow-hidden [anchor-scope:--sidebar-task-list-divider]",
+           // 修复原因：窗口原生 resize 时，外层 react-resizable-panels 会把每一帧
+           // 都写进 layout store，连带侧栏 tooltip/menu 子树反复 commit。这里改成
+           // CSS 变量驱动的专用 split，普通窗口 resize 只走浏览器布局，不触发 React 状态。
+diff --git a/packages/ui/src/command-center/CommandCenterDialog.tsx b/packages/ui/src/command-center/CommandCenterDialog.tsx
+index b6667036..1ab88769 100644
+--- a/packages/ui/src/command-center/CommandCenterDialog.tsx
++++ b/packages/ui/src/command-center/CommandCenterDialog.tsx
+@@ -254,14 +254,12 @@ export function CommandCenterScopeButton({
+   return (
+     <button
+       type="button"
++      data-slot="button"
+       role="tab"
+       aria-selected={active}
+       onClick={onClick}
+       className={cn(
+-        // scope tabs 是可交互的范围切换按钮，按 DESIGN.md 语义角色属于
+-        // common buttons，应使用 text-ui-base；不能用 text-ui-xs（10px，badge/
+-        // counter 专用），否则字号过小。同时与上方搜索输入框 (text-ui-base) 保持一致。
+-        "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-ui-base font-medium leading-none transition-colors",
++        "inline-flex min-h-desktop-sidebar-row shrink-0 items-center gap-1.5 rounded-md border px-2 text-ui-caption font-medium leading-none transition-colors max-md:min-h-[var(--desktop-touch-row-height)]",
+         active
+           ? "border-border bg-selected text-foreground"
+           : "border-transparent text-foreground-subtle hover:bg-surface-hover hover:text-foreground",
+@@ -305,7 +303,7 @@ export function CommandCenterConversationTimestamp({
+   return (
+     <span
+       className={cn(
+-        "max-w-12 shrink-0 truncate font-sans text-ui-sm tracking-normal text-foreground-subtlest",
++        "max-w-12 shrink-0 truncate font-sans text-ui-sm tracking-normal text-foreground-subtle",
+         className,
+       )}
+     >
+@@ -351,8 +349,9 @@ export function CommandCenterSearchHistory({
+         <span>{historyLabel}</span>
+         <button
+           type="button"
++          data-slot="button"
+           aria-label={clearLabel}
+-          className="ml-auto inline-grid size-6 place-items-center rounded-md text-foreground-subtlest hover:bg-surface-hover hover:text-foreground"
++          className="ml-auto inline-grid size-6 place-items-center rounded-md border border-transparent text-foreground-subtlest hover:bg-surface-hover hover:text-foreground"
+           onClick={onClear}
+         >
+           <Trash2Icon className="size-3.5" />
+@@ -370,6 +369,7 @@ export function CommandCenterSearchHistory({
+             <button
+               key={`${entry.scope}:${entry.query}:${entry.updatedAt}`}
+               type="button"
++              data-slot="button"
+               // text-ui-base 随 --ui-font-size（12–20px）缩放，不能用固定 h-5
+               // 否则 20px 字号下内容区（20px - 2px 边框 = 18px）装不下字体行盒，
+               // 配合外层 overflow-hidden 会裁切文字。改用 min-h-5 + py-0.5 + leading-none
+@@ -385,8 +385,9 @@ export function CommandCenterSearchHistory({
+         {canExpand ? (
+           <button
+             type="button"
++            data-slot="button"
+             aria-label={expanded ? collapseLabel : expandLabel}
+-            className="absolute top-1 right-3 inline-grid size-6 place-items-center rounded-md text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
++            className="absolute top-1 right-3 inline-grid size-6 place-items-center rounded-md border border-transparent text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+             onClick={onToggleExpanded}
+           >
+             <ChevronDownIcon
+@@ -730,7 +731,8 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+     return (
+       <button
+         type="button"
+-        className="mt-0.5 flex min-h-7 w-full items-center gap-1.5 rounded-xl px-2.5 pl-8 text-left text-ui-base text-foreground-subtle hover:bg-menu-hover hover:text-foreground"
++        data-slot="button"
++        className="xb-sidebar-row mt-0.5 flex w-full items-center gap-1.5 rounded-md px-2.5 pl-8 text-left text-ui-caption text-foreground-subtle hover:bg-menu-hover hover:text-foreground"
+         onClick={() => setExpandedSections((current) => new Set(current).add(sectionId))}
+       >
+         {intl.formatMessage({ id: "commandCenter.moreResults" })}
+@@ -767,7 +769,7 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+               className={quickPickItemClassName}
+               onSelect={() => selectRecentChange(file)}
+             >
+-              <FileDisplayIcon src={descriptor.fileIconSrc} size={14} className="shrink-0" />
++              <FileDisplayIcon src={descriptor.fileIconSrc} size={16} className="shrink-0" />
+               <span className="min-w-0 flex-1 truncate">{relativePath}</span>
+               <CommandShortcut className={quickPickMetadataClassName}>
+                 <span className="text-diff-added">+{file.added}</span>{" "}
+@@ -808,7 +810,7 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+               className={quickPickItemClassName}
+               onSelect={() => selectRecentTask(task)}
+             >
+-              <MessageSquareIcon className="size-3.5 text-foreground-subtle" />
++              <MessageSquareIcon className="size-4 text-foreground-subtle" />
+               <span className="min-w-0 flex-1 truncate">{title}</span>
+               <CommandShortcut className={quickPickMetadataClassName}>
+                 {formatTaskRelativeTime(task.updatedAt, intl)}
+@@ -842,7 +844,7 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+               className={quickPickItemClassName}
+               onSelect={() => runCommand(command)}
+             >
+-              <Icon className="size-3.5 text-foreground-subtle" />
++              <Icon className="size-4 text-foreground-subtle" />
+               <span className="min-w-0 flex-1 truncate">
+                 <HighlightedMatchText text={title} query={searchQuery} />
+               </span>
+@@ -893,13 +895,13 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+               className={quickPickItemClassName}
+               onSelect={() => selectTask(row)}
+             >
+-              <MessageSquareIcon className="size-3.5 text-foreground-subtle" />
++              <MessageSquareIcon className="size-4 text-foreground-subtle" />
+               <span className="flex min-w-0 flex-1 flex-col justify-center py-0.5">
+-                <span className="truncate text-ui-base leading-5 font-normal text-foreground">
++                <span className="truncate text-ui-caption leading-5 font-normal text-foreground">
+                   <HighlightedMatchText text={title} query={searchQuery} />
+                 </span>
+                 {searchSnippet ? (
+-                  <span className="min-w-0 truncate text-ui-base leading-4 text-foreground-subtle">
++                  <span className="min-w-0 truncate text-ui-sm leading-4 text-foreground-subtle">
+                     <HighlightedMatchText text={searchSnippet} query={searchQuery} />
+                   </span>
+                 ) : null}
+@@ -950,7 +952,7 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+               className={quickPickItemClassName}
+               onSelect={() => selectFile(entry)}
+             >
+-              <FileDisplayIcon src={descriptor.fileIconSrc} size={14} className="shrink-0" />
++              <FileDisplayIcon src={descriptor.fileIconSrc} size={16} className="shrink-0" />
+               <span className="min-w-0 flex-1 truncate">
+                 <HighlightedMatchText text={entry.name} query={searchQuery} />
+               </span>
+@@ -1005,13 +1007,13 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+     >
+       <Command shouldFilter={false} loop className={quickPickCommandClassName}>
+         <div className="border-b border-border px-2 pt-2 pb-2">
+-          <div className="flex h-8 items-center gap-2 rounded-full border border-input-border bg-input px-2.5 transition-colors hover:border-input-border-hover focus-within:border-input-border-focused focus-within:bg-input-focused">
++          <div className="flex h-8 items-center gap-2 rounded-lg border border-input-border bg-input px-2.5 transition-colors hover:border-input-border-hover focus-within:border-input-border-focused focus-within:bg-input-focused max-md:h-[var(--desktop-touch-row-height)]">
+             <SearchIcon className="size-4 shrink-0 text-foreground-subtlest" />
+             <CommandPrimitive.Input
+               value={rawQuery}
+               onValueChange={setRawQuery}
+               placeholder={intl.formatMessage({ id: "commandCenter.placeholder" })}
+-              className="min-w-0 flex-1 bg-transparent text-ui-base leading-5 text-foreground outline-none placeholder:text-foreground-subtlest"
++              className="min-w-0 flex-1 bg-transparent text-ui-base leading-5 text-foreground outline-none placeholder:text-foreground-subtlest max-md:text-mobile-input-safe"
+             />
+           </div>
+           <div
+@@ -1024,28 +1026,28 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+               label={intl.formatMessage({ id: "commandCenter.scope.all" })}
+               onClick={() => setScope("all")}
+             >
+-              <ListIcon className="size-3" />
++              <ListIcon className="size-4" />
+             </CommandCenterScopeButton>
+             <CommandCenterScopeButton
+               active={activeScope === "commands"}
+               label={intl.formatMessage({ id: "commandCenter.scope.commands" })}
+               onClick={() => setScope("commands")}
+             >
+-              <RocketIcon className="size-3" />
++              <RocketIcon className="size-4" />
+             </CommandCenterScopeButton>
+             <CommandCenterScopeButton
+               active={activeScope === "conversations"}
+               label={intl.formatMessage({ id: "commandCenter.scope.conversations" })}
+               onClick={() => setScope("conversations")}
+             >
+-              <MessagesSquareIcon className="size-3" />
++              <MessagesSquareIcon className="size-4" />
+             </CommandCenterScopeButton>
+             <CommandCenterScopeButton
+               active={activeScope === "files"}
+               label={intl.formatMessage({ id: "commandCenter.scope.files" })}
+               onClick={() => setScope("files")}
+             >
+-              <FileIcon className="size-3" />
++              <FileIcon className="size-4" />
+             </CommandCenterScopeButton>
+           </div>
+         </div>
+diff --git a/packages/ui/src/components/ai-elements/message.tsx b/packages/ui/src/components/ai-elements/message.tsx
+index 9ec2abc7..a7ee8893 100644
+--- a/packages/ui/src/components/ai-elements/message.tsx
++++ b/packages/ui/src/components/ai-elements/message.tsx
+@@ -1451,7 +1451,8 @@ export const MessageResponse = memo(
+       [renderZCodeFileCitations, workspaceHomePath, workspacePath],
+     );
+     const responseClassName = cn(
+-      "size-full text-ui-base leading-[1.75] tracking-wide [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
++      // 旧显式 UI 字号覆盖了父级阅读 role；正文自身使用同一 role，代码仍由独立偏好控制。
++      "size-full text-ui-prose tracking-normal [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+       className,
+     );
+     const fallbackClassName = cn(responseClassName, "whitespace-pre-wrap break-words");
+diff --git a/packages/ui/src/components/ai-elements/reasoning.tsx b/packages/ui/src/components/ai-elements/reasoning.tsx
+index d665a859..545b65bb 100644
+--- a/packages/ui/src/components/ai-elements/reasoning.tsx
++++ b/packages/ui/src/components/ai-elements/reasoning.tsx
+@@ -363,7 +363,7 @@ export const ReasoningTrigger = memo(
+       <CollapsibleTrigger
+         data-testid={TID_CHAT_REASONING_TRIGGER}
+         className={cn(
+-          "group/reasoning inline-flex max-w-full min-w-0 items-center gap-2 self-start text-ui-base transition-colors",
++          "xb-thinking-trigger group/reasoning inline-flex max-w-full min-w-0 items-center gap-2 self-start text-ui-caption transition-colors",
+           className,
+         )}
+         {...props}
+diff --git a/packages/ui/src/components/ai-elements/shimmer.tsx b/packages/ui/src/components/ai-elements/shimmer.tsx
+index 9f86909c..a0a06fd3 100644
+--- a/packages/ui/src/components/ai-elements/shimmer.tsx
++++ b/packages/ui/src/components/ai-elements/shimmer.tsx
+@@ -8,7 +8,7 @@
+ 
+ import { cn } from "../lib/utils.js";
+ import type { MotionProps } from "motion/react";
+-import { motion } from "motion/react";
++import { motion, useReducedMotion } from "motion/react";
+ import type { CSSProperties, ElementType, JSX } from "react";
+ import { memo, useMemo } from "react";
+ 
+@@ -44,27 +44,44 @@ const ShimmerComponent = ({
+   duration = 2,
+   spread = 2,
+ }: TextShimmerProps) => {
++  const reduceMotion = useReducedMotion();
+   const MotionComponent = getMotionComponent(Component as keyof JSX.IntrinsicElements);
+ 
+   const dynamicSpread = useMemo(() => (children?.length ?? 0) * spread, [children, spread]);
++  const shimmerClassName = cn(
++    "relative inline-block bg-[length:250%_100%,auto] bg-clip-text text-transparent",
++    "[--bg:linear-gradient(90deg,#0000_calc(50%-var(--spread)),var(--color-background),#0000_calc(50%+var(--spread)))] [background-repeat:no-repeat,padding-box]",
++    className,
++  );
++  const shimmerStyle = {
++    "--spread": `${dynamicSpread}px`,
++    backgroundImage:
++      "var(--bg), linear-gradient(var(--color-muted-foreground, var(--color-foreground-subtle)), var(--color-muted-foreground, var(--color-foreground-subtle)))",
++  } as CSSProperties;
++
++  // CSS motion reset 不会停止 Motion 的 JS 循环；静态元素卸载动画 owner，状态文字仍可见。
++  if (reduceMotion) {
++    return (
++      <Component
++        className={shimmerClassName}
++        style={{ ...shimmerStyle, backgroundPosition: "0% center" }}
++      >
++        {children}
++      </Component>
++    );
++  }
+ 
+   return (
+     <MotionComponent
+       animate={{ backgroundPosition: "0% center" }}
+-      className={cn(
+-        "relative inline-block bg-[length:250%_100%,auto] bg-clip-text text-transparent",
+-        "[--bg:linear-gradient(90deg,#0000_calc(50%-var(--spread)),var(--color-background),#0000_calc(50%+var(--spread)))] [background-repeat:no-repeat,padding-box]",
+-        className,
+-      )}
++      className={shimmerClassName}
+       initial={{ backgroundPosition: "100% center" }}
+       style={
+         {
+-          "--spread": `${dynamicSpread}px`,
++          ...shimmerStyle,
+           // 当前主题没有定义 ai-elements 默认依赖的 --color-muted-foreground，
+           // 之前这里整条 background-image 会因为变量缺失而失效，配合 text-transparent 后文字就完全不可见。
+           // 这里保留上游 token 作为第一优先级，同时回退到项目里稳定存在的 --color-foreground-subtle。
+-          backgroundImage:
+-            "var(--bg), linear-gradient(var(--color-muted-foreground, var(--color-foreground-subtle)), var(--color-muted-foreground, var(--color-foreground-subtle)))",
+         } as CSSProperties
+       }
+       transition={{
+diff --git a/packages/ui/src/project-sidebar/ProjectNodeContent.tsx b/packages/ui/src/project-sidebar/ProjectNodeContent.tsx
+index 3d617f97..0e0e54c5 100644
+--- a/packages/ui/src/project-sidebar/ProjectNodeContent.tsx
++++ b/packages/ui/src/project-sidebar/ProjectNodeContent.tsx
+@@ -228,7 +228,7 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
+                   );
+                 }
+               }}
+-              className="group/project-row ml-2 flex h-8 min-w-0 items-center gap-1 rounded-lg pr-1 hover:bg-surface-hover"
++              className="xb-sidebar-row group/project-row ml-2 flex min-w-0 items-center gap-1 pr-1 hover:bg-surface-hover focus-visible:bg-selected"
+             >
+               {/* 标题仍可展开历史；失效提示仅绑定禁用的操作按钮，避免悬停整行也弹出。 */}
+               <span className="flex min-w-0 flex-1 shrink-0">
+@@ -240,7 +240,7 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
+                     variant="ghost"
+                     className={cn(
+                       dragEnabled ? "touch-none" : "touch-pan-y",
+-                      "flex h-8 min-w-0 flex-1 justify-start gap-2 rounded-lg pl-2.5 pr-1 text-left text-foreground hover:bg-transparent hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-foreground",
++                      "xb-sidebar-row flex h-auto min-w-0 flex-1 justify-start gap-2 pl-2.5 pr-1 py-0 text-left text-ui-caption text-foreground hover:bg-transparent hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-foreground",
+                       primaryRootDisabledReason && "opacity-50",
+                     )}
+                     data-testid="virtual-project-toggle"
+@@ -274,7 +274,7 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
+                     </span>
+                     {/* 不同字号按框居中会让设备名基线上浮；文字单独对齐基线，外层图标仍居中。 */}
+                     <span className="flex min-w-0 items-baseline gap-2">
+-                      <span className="truncate text-ui-base text-foreground-subtle">
++                      <span className="truncate text-ui-caption text-foreground-subtle max-md:text-ui-base">
+                         {project.name}
+                       </span>
+                       {remoteHost && !hideDeviceName ? (
+@@ -342,7 +342,7 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
+                         aria-label={more}
+                         className="text-foreground-subtle hover:text-foreground"
+                       >
+-                        <Ellipsis className="size-3.5" />
++                        <Ellipsis className="size-4" />
+                       </Button>
+                     </DropdownMenuTrigger>
+                   </ControlHintTooltip>
+@@ -364,7 +364,7 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
+                               aria-label={showFiles}
+                               className="text-foreground-subtle hover:text-foreground"
+                             >
+-                              <ListTree className="size-3.5" />
++                              <ListTree className="size-4" />
+                             </Button>
+                           </DropdownMenuTrigger>
+                         </ControlHintTooltip>
+@@ -384,7 +384,7 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
+                         className="text-foreground-subtle hover:text-foreground"
+                         onClick={() => files[0]?.run()}
+                       >
+-                        <ListTree className="size-3.5" />
++                        <ListTree className="size-4" />
+                       </TaskRowActionButton>
+                     )}
+                     <TaskRowActionButton
+@@ -395,7 +395,7 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
+                       className="text-foreground-subtle hover:text-foreground"
+                       onClick={onCreate}
+                     >
+-                      <MessageCirclePlus className="size-3.5" />
++                      <MessageCirclePlus className="size-4" />
+                     </TaskRowActionButton>
+                   </>
+                 ) : null}
+diff --git a/packages/ui/src/project-sidebar/ProjectSidebarListHeader.tsx b/packages/ui/src/project-sidebar/ProjectSidebarListHeader.tsx
+index 69846091..376b47ae 100644
+--- a/packages/ui/src/project-sidebar/ProjectSidebarListHeader.tsx
++++ b/packages/ui/src/project-sidebar/ProjectSidebarListHeader.tsx
+@@ -28,12 +28,12 @@ export function ProjectSidebarListHeader({
+   const { intl } = useZCodeIntl();
+   return (
+     <div
+-      className="flex min-w-0 shrink-0 items-center gap-1 px-2 pb-2"
++      className="xb-sidebar-list-header flex min-w-0 shrink-0 items-center gap-1 px-2 pb-2"
+       data-testid="sidebar-search-toolbar"
+     >
+       <span
+         data-testid="sidebar-list-title"
+-        className="min-w-0 flex-1 truncate px-2.5 text-ui-base font-medium text-foreground-subtle"
++        className="min-w-0 flex-1 truncate px-2.5 text-ui-sm font-medium text-foreground-subtle"
+       >
+         {intl.formatMessage({ id: "taskList.title" })}
+       </span>
+diff --git a/packages/ui/src/project-sidebar/ProjectSidebarNavigation.tsx b/packages/ui/src/project-sidebar/ProjectSidebarNavigation.tsx
+index 4d131c0d..93f24128 100644
+--- a/packages/ui/src/project-sidebar/ProjectSidebarNavigation.tsx
++++ b/packages/ui/src/project-sidebar/ProjectSidebarNavigation.tsx
+@@ -111,15 +111,15 @@ export function ProjectSidebarNavigation({
+   return (
+     <div
+       data-testid="sidebar-primary-navigation"
+-      className={`flex flex-col gap-1 px-2 py-3 ${props.isWebRemoteControl && !deviceNavigation ? "max-md:pt-11" : ""}`}
++      className={`xb-sidebar-navigation flex flex-col gap-1 px-2 py-3 ${props.isWebRemoteControl && !deviceNavigation ? "max-md:pt-11" : ""}`}
+     >
+       {/* Relay V2 远控：当前电脑是项目与任务的上一级，放在导航首行；手机端占用原顶部留白。 */}
+       {deviceNavigation ? <WebRemoteControlDeviceHeader navigation={deviceNavigation} /> : null}
+       {/* Xbuild：桌面端在新建任务上方常驻品牌标题（与下方按钮的图标列对齐）。 */}
+       {!props.isWebRemoteControl ? (
+-        <div className="flex items-center gap-2 pb-1 pl-2.5 pr-2.5 pt-0.5" aria-label="XBuild">
++        <div className="xb-sidebar-wordmark flex items-center gap-2 pb-1 pl-2.5 pr-2.5 pt-0.5" aria-label="XBuild">
+           <ZCodeAboutLogo className="size-4 shrink-0 text-foreground" />
+-          <span className="text-ui-lg font-semibold tracking-tight text-foreground">XBuild</span>
++          <span className="font-voice text-ui-xl font-medium tracking-tight text-foreground">XBuild</span>
+         </div>
+       ) : null}
+       <NewTaskButtonGroup onCreateTask={onCreate} />
+diff --git a/packages/ui/src/prompt-editor/ChatPromptEditor.tsx b/packages/ui/src/prompt-editor/ChatPromptEditor.tsx
+index 78912fa2..eb9808c9 100644
+--- a/packages/ui/src/prompt-editor/ChatPromptEditor.tsx
++++ b/packages/ui/src/prompt-editor/ChatPromptEditor.tsx
+@@ -413,11 +413,12 @@ export function ChatPromptEditor({
+       )}
+       <div
+         data-composer-layout={layout}
++        aria-disabled={disabled}
+         onDragOver={handleDragOver}
+         onDragLeave={handleDragLeave}
+         onDrop={handleDrop}
+         className={cn(
+-          "relative flex flex-col gap-3 overflow-hidden rounded-2xl border-[0.5px] border-input-border bg-input p-3 shadow-(--shadow-composer-soft) transition-colors hover:border-input-border-hover focus-within:!border-input-border-focused focus-within:bg-input-focused",
++          "xb-composer-shell relative flex flex-col gap-3 overflow-hidden rounded-xl border border-input-border bg-input p-3 shadow-(--shadow-composer-soft) transition-colors hover:border-input-border-hover focus-within:!border-input-border-focused focus-within:bg-input-focused",
+           isInline && "flex-row flex-wrap items-end gap-2 p-2",
+           (isWorkspaceFileDropActive || isExternalFileDropActive) &&
+             "border-brand bg-input-focused ring-1 ring-brand/30",
+@@ -425,7 +426,7 @@ export function ChatPromptEditor({
+         )}
+       >
+         {draggingOverlayHint ? (
+-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-accent/55 backdrop-blur-sm">
++          <div className="xb-composer-drag-overlay pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-accent/55 backdrop-blur-sm">
+             <div className="flex items-center gap-2 rounded-full border border-border bg-accent px-4 py-2 text-ui-base text-foreground shadow-sm">
+               <Hand className="size-4 text-foreground" />
+               <span>{draggingOverlayHint}</span>
+diff --git a/packages/ui/src/quickpick/quickPickStyles.ts b/packages/ui/src/quickpick/quickPickStyles.ts
+index d95daba4..7bb6a083 100644
+--- a/packages/ui/src/quickpick/quickPickStyles.ts
++++ b/packages/ui/src/quickpick/quickPickStyles.ts
+@@ -1,16 +1,19 @@
+ export const quickPickDialogClassName =
+   "top-1/2 max-w-lg -translate-y-1/2 overflow-hidden rounded-2xl! border-popover-border bg-popover p-0 shadow-md";
+ 
+-export const quickPickCommandClassName = "rounded-2xl bg-popover p-0.5 text-foreground";
++// 原因：CommandGroup 显式声明 base 标题；只在 quick pick 范围覆盖为分区辅助字号。
++export const quickPickCommandClassName =
++  "rounded-2xl bg-popover p-0.5 text-foreground [&_[cmdk-group-heading]]:text-ui-sm!";
+ 
+ export const quickPickInputClassName = "text-ui-base";
+ 
+ export const quickPickListClassName = "max-h-[min(460px,64vh)] py-0.5";
+ 
+-export const quickPickItemClassName = "min-h-8 items-center rounded-xl px-2.5 text-ui-base";
++export const quickPickItemClassName =
++  "xb-sidebar-row items-center rounded-md px-2.5 py-0.5 text-ui-caption";
+ 
+ export const quickPickShortcutPillClassName =
+-  "inline-flex h-4 min-w-7 items-center justify-center rounded-sm bg-surface px-1 py-0 font-sans text-ui-base leading-none tracking-normal text-foreground-subtle";
++  "inline-flex h-4 min-w-7 items-center justify-center rounded-sm bg-surface px-1 py-0 font-sans text-ui-xs leading-none tracking-normal text-foreground-subtle";
+ 
+ export const quickPickMetadataClassName =
+-  "max-w-[45%] truncate font-sans text-ui-base leading-none tracking-normal text-foreground-subtle";
++  "max-w-[45%] truncate font-sans text-ui-sm leading-none tracking-normal text-foreground-subtle";
+diff --git a/packages/ui/src/styles.css b/packages/ui/src/styles.css
+index 469a3c23..3b0882f9 100644
+--- a/packages/ui/src/styles.css
++++ b/packages/ui/src/styles.css
+@@ -7,6 +7,7 @@
+ @import "./highspeed/highspeed-activation.css";
+ @import "./highspeed/highspeed-share.css";
+ @import "./nativeMediaControls.css";
++@import "./desktop-design-system.css";
+ @source "../../../node_modules/streamdown/dist/*.js"; /* 感觉这行也是不好使呢*/
+ 
+ @plugin "@tailwindcss/typography";
+@@ -143,6 +144,22 @@ html[data-document-hidden] *::after {
+ /* === 主题变量 === */
+ 
+ @theme {
++  /* 独立实现使用平台合法字体，不复制参考客户端的专有 Anthropic 字体。 */
++  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
++  --font-voice: Georgia, "Times New Roman", "Songti SC", "Noto Serif CJK SC", serif;
++  --font-weight-normal: 400;
++  --font-weight-medium: 500;
++  --font-weight-semibold: 580;
++  --font-weight-bold: 600;
++  --text-ui-prose: calc(var(--ui-font-size) + 1px);
++  --text-ui-prose--line-height: 1.4;
++  --text-ui-welcome: calc(var(--ui-font-size) + 18px);
++  --text-ui-welcome--line-height: 1.2;
++  --text-ui-welcome-compact: calc(var(--ui-font-size) + 8px);
++  --text-ui-welcome-compact--line-height: 1.25;
++  --spacing-desktop-header: var(--desktop-header-height);
++  --spacing-desktop-sidebar-row: var(--desktop-sidebar-row-height);
++  --spacing-desktop-reading: var(--desktop-reading-width);
+   /* 修复原因：Windows 的 Consolas 不含中文字形，Tailwind 默认栈最终会让中文落到宋体。
+    * 保留各平台西文等宽字体，并在通用 monospace 前显式加入各平台 CJK 无衬线字体。 */
+   --font-mono:
+@@ -2424,9 +2441,121 @@ html[data-document-hidden] *::after {
+   --zcode-scrollbar-thumb: color-mix(in oklab, var(--color-foreground) 45%, transparent);
+ }
+ 
+-/* Xbuild：所有 bg-popover 浮层统一毛玻璃——半透明 token + backdrop-blur，
+- * 浮在内容之上仍可读，同时透出窗口 vibrancy 的底层质感。 */
+-.bg-popover {
+-  backdrop-filter: blur(28px) saturate(160%);
+-  -webkit-backdrop-filter: blur(28px) saturate(160%);
++/* XBuild Desktop presentation：只在本文件维护颜色、几何与运动数值。
++ * CDR 浏览器基线确认普通 panel 为透明，颜色依赖壁纸而无法跨平台稳定比较；
++ * 现在内容层使用确定表面，窗口外沿仍沿原平台材质 owner，不改 theme/broadcast 状态。 */
++:root,
++.theme-zai-light {
++  --desktop-page: #f9f9f7;
++  --desktop-panel: #fcfcfb;
++  --desktop-elevated: #ffffff;
++  --desktop-popover: #ffffff;
++  --desktop-sidebar: #f9f9f7;
++  --desktop-surface: #f0efec;
++  --desktop-text-primary: #0b0b0b;
++  --desktop-text-secondary: #52514e;
++  --desktop-text-muted: #898781;
++  --desktop-hover: rgb(0 0 0 / 4%);
++  --desktop-selected: rgb(0 0 0 / 7%);
++  --desktop-border: rgb(0 0 0 / 8%);
++  --desktop-border-hover: rgb(0 0 0 / 16%);
++  --desktop-primary: #191919;
++  --desktop-primary-foreground: #ffffff;
++  --desktop-shadow-composer: 0 1px 2px rgb(0 0 0 / 5%), 0 4px 12px rgb(0 0 0 / 3%);
++  --desktop-shadow-popover: 0 0 0 0.5px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 12%), 0 2px 6px rgb(0 0 0 / 8%);
++}
++
++.dark,
++.theme-zai-dark {
++  --desktop-page: #0b0b0b;
++  --desktop-panel: #151515;
++  --desktop-elevated: #1a1a19;
++  --desktop-popover: #20201f;
++  --desktop-sidebar: #151515;
++  --desktop-surface: #252523;
++  --desktop-text-primary: #f0efec;
++  --desktop-text-secondary: #c3c2b7;
++  --desktop-text-muted: #898781;
++  --desktop-hover: rgb(255 255 255 / 4%);
++  --desktop-selected: rgb(255 255 255 / 7%);
++  --desktop-border: rgb(255 255 255 / 8%);
++  --desktop-border-hover: rgb(255 255 255 / 16%);
++  --desktop-primary: #efefef;
++  --desktop-primary-foreground: #191919;
++  --desktop-shadow-composer: 0 1px 2px rgb(0 0 0 / 18%), 0 4px 12px rgb(0 0 0 / 12%);
++  --desktop-shadow-popover: 0 0 0 0.5px rgb(255 255 255 / 8%), 0 8px 24px rgb(0 0 0 / 32%), 0 2px 6px rgb(0 0 0 / 20%);
+ }
++
++:root {
++  --desktop-sidebar-width: 288px;
++  --desktop-header-height: 36px;
++  --desktop-reading-width: 768px;
++  --desktop-reading-width-wide: 960px;
++  --desktop-reading-gutter: 24px;
++  --desktop-reading-gutter-compact: 16px;
++  --desktop-sidebar-row-height: 26px;
++  --desktop-touch-row-height: 44px;
++  --desktop-frame-radius: 8px;
++  --desktop-composer-radius: 12px;
++  --desktop-composer-radius-comfortable: 14px;
++  --desktop-control-radius: 6px;
++  --desktop-menu-radius: 8px;
++  --desktop-dialog-radius: 16px;
++  --desktop-duration-fast: 60ms;
++  --desktop-duration-snap: 120ms;
++  --desktop-duration-base: 200ms;
++  --desktop-duration-layout: 300ms;
++  --desktop-ease-out: cubic-bezier(0.32, 0.72, 0, 1);
++  --desktop-overlay-blur: 8px;
++}
++
++:root,
++.dark,
++.theme-zai-light,
++.theme-zai-dark {
++  --color-background: var(--desktop-panel);
++  --color-background-win-alt: var(--desktop-page);
++  --color-background-alt: color-mix(in srgb, var(--desktop-page) 90%, transparent);
++  --color-header: var(--desktop-panel);
++  --color-panel: var(--desktop-elevated);
++  --color-sidebar: var(--desktop-sidebar);
++  --color-surface: var(--desktop-surface);
++  --color-surface-hover: color-mix(in srgb, var(--desktop-text-primary) 5%, var(--desktop-surface));
++  --color-user-message-bubble: var(--desktop-surface);
++  --color-card: var(--desktop-elevated);
++  --color-card-selected: var(--desktop-selected);
++  --color-card-border: var(--desktop-border);
++  --color-popover: var(--desktop-popover);
++  --color-popover-header: var(--desktop-popover);
++  --color-popover-border: var(--desktop-border);
++  --color-popover-foreground: var(--desktop-text-primary);
++  --color-menu: var(--desktop-popover);
++  --color-menu-hover: var(--desktop-hover);
++  --color-input: var(--desktop-elevated);
++  --color-input-focused: var(--desktop-elevated);
++  --color-input-border: var(--desktop-border-hover);
++  --color-input-border-hover: var(--desktop-text-muted);
++  --color-input-border-focused: var(--desktop-text-secondary);
++  --color-border: var(--desktop-border);
++  --color-border-hover: var(--desktop-border-hover);
++  --color-foreground: var(--desktop-text-primary);
++  --color-foreground-subtle: var(--desktop-text-secondary);
++  --color-foreground-subtlest: var(--desktop-text-muted);
++  --color-brand: var(--desktop-text-primary);
++  --color-primary: var(--desktop-primary);
++  --color-primary-foreground: var(--desktop-primary-foreground);
++  --color-secondary: var(--desktop-surface);
++  --color-hover: var(--desktop-hover);
++  --color-selected: var(--desktop-selected);
++  --color-tab: var(--desktop-panel);
++  --color-tab-active: var(--desktop-selected);
++  --color-tab-border: var(--desktop-border);
++  --color-tooltip: var(--desktop-popover);
++  --color-tooltip-foreground: var(--desktop-text-primary);
++  --color-tooltip-tag: var(--desktop-surface);
++  --color-tooltip-tag-foreground: var(--desktop-text-secondary);
++  --color-toast: var(--desktop-popover);
++  --color-tag: var(--desktop-surface);
++  --shadow-composer-soft: var(--desktop-shadow-composer);
++}
++
+diff --git a/packages/ui/src/v4/ConversationComposer.tsx b/packages/ui/src/v4/ConversationComposer.tsx
+index 95fac4f4..89600548 100644
+--- a/packages/ui/src/v4/ConversationComposer.tsx
++++ b/packages/ui/src/v4/ConversationComposer.tsx
+@@ -2197,7 +2197,7 @@ function ConversationComposerImpl({
+                   data-upload-status={attachment.uploadStatus}
+                   className={
+                     isMediaAttachment
+-                      ? "relative size-12 overflow-hidden rounded-lg bg-surface after:pointer-events-none after:absolute after:inset-0 after:rounded-lg after:border after:border-border after:content-['']"
++                      ? "relative size-12 shrink-0 overflow-hidden rounded-lg bg-surface after:pointer-events-none after:absolute after:inset-0 after:rounded-lg after:border after:border-border after:content-['']"
+                       : "h-12 w-fit max-w-full min-w-0 gap-2 rounded-lg border border-border bg-surface p-1.5 pr-6 [--attachment-bg:var(--color-surface)] hover:bg-surface-hover"
+                   }
+                   data={{
+@@ -2286,7 +2286,8 @@ function ConversationComposerImpl({
+                         data-testid={testId(TID_V4_ATTACHMENT_UPLOAD_PROGRESS, attachment.id)}
+                         role={attachment.uploadStatus === "failed" ? "alert" : "status"}
+                         aria-label={uploadStatusLabel}
+-                        className="absolute inset-0 grid place-items-center rounded-lg bg-background/85 text-[7px] font-semibold text-foreground"
++                        // 原因：7px 上传百分比在固定 48px 媒体上不可读；只接入现有字号角色，不改变上传 gate 或附件尺寸。
++                        className="absolute inset-0 grid place-items-center rounded-lg bg-background/85 text-ui-xs font-semibold text-foreground"
+                       >
+                         <svg
+                           aria-hidden="true"
+@@ -2389,7 +2390,7 @@ function ConversationComposerImpl({
+                     aria-label={intl.formatMessage({
+                       id: "chat.attachments.remove",
+                     })}
+-                    className="absolute right-0.5 top-0.5 z-20 size-3.5 rounded-full bg-primary p-0 text-primary-foreground opacity-0 transition-opacity hover:bg-primary/80 hover:text-primary-foreground group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
++                    className="absolute right-0.5 top-0.5 z-20 size-5 rounded-full bg-primary p-0 text-primary-foreground opacity-0 transition-opacity hover:bg-primary/80 hover:text-primary-foreground group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                     onPointerDown={(event) => event.stopPropagation()}
+                     onClick={(event) => {
+                       event.preventDefault();
+@@ -2397,7 +2398,7 @@ function ConversationComposerImpl({
+                       attachmentsApi.removeAttachment(attachment.id);
+                     }}
+                   >
+-                    <XIcon className="size-2.5" />
++                    <XIcon className="size-3" />
+                   </Button>
+                 </Attachment>
+               );
+@@ -2501,7 +2502,7 @@ function ConversationComposerImpl({
+   );
+   const submitControlNode = useMemo(
+     () => (
+-      <div className="flex min-w-0 items-center gap-1">
++      <div className="xb-composer-toolbar flex min-w-0 items-center gap-1">
+         {!remoteAvailable ? (
+           <span
+             data-testid="remote-send-unavailable"
+diff --git a/packages/ui/src/v4/ConversationDraftEmptyState.tsx b/packages/ui/src/v4/ConversationDraftEmptyState.tsx
+index b4b206c2..c45cdbea 100644
+--- a/packages/ui/src/v4/ConversationDraftEmptyState.tsx
++++ b/packages/ui/src/v4/ConversationDraftEmptyState.tsx
+@@ -1,25 +1,10 @@
+-/**
+- * 草稿态空态问候：时间问候语 + ZCode Logo。
+- * 自旧版 ChatView/ChatViewEmptyState.tsx 恢复（该组件随旧 ChatView 删除，
+- * i18n key `chat.empty.greeting.*` 一直保留）；边界时刻自动换档逻辑保真。
+- * 手机远控复用同一组件，但继续保留 20px 紧凑标题；桌面草稿首页才按标题自身宽度适配。
+- */
+-import {
+-  type CSSProperties,
+-  useEffect,
+-  useLayoutEffect,
+-  useRef,
+-  useState,
+-} from "react";
+-import darkEmptyStateLogoUrl from "@/assets/Z.svg";
++/** 草稿首页真实问候：保留时间边界和 Office 文案，展示使用共享 voice 字体角色。 */
++import { useEffect, useState } from "react";
+ import { cn } from "@/components/lib/utils.js";
+ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+ import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
+-import { logger } from "@/logger.js";
+ 
+ const GREETING_BOUNDARY_HOURS = [5, 9, 12, 14, 18, 23] as const;
+-const GREETING_MIN_FONT_SIZE_PX = 20;
+-const GREETING_MAX_FONT_SIZE_PX = 30;
+ 
+ export type ChatEmptyGreetingMessageId =
+   | "chat.empty.greeting.morningEarly"
+@@ -29,17 +14,13 @@ export type ChatEmptyGreetingMessageId =
+   | "chat.empty.greeting.evening"
+   | "chat.empty.greeting.lateNight";
+ 
+-export function getChatEmptyGreetingMessageId(
+-  date: Date = new Date(),
+-): ChatEmptyGreetingMessageId {
++export function getChatEmptyGreetingMessageId(date: Date = new Date()): ChatEmptyGreetingMessageId {
+   const hour = date.getHours();
+-
+   if (hour >= 5 && hour < 9) return "chat.empty.greeting.morningEarly";
+   if (hour >= 9 && hour < 12) return "chat.empty.greeting.morning";
+   if (hour >= 12 && hour < 14) return "chat.empty.greeting.noon";
+   if (hour >= 14 && hour < 18) return "chat.empty.greeting.afternoon";
+   if (hour >= 18 && hour < 23) return "chat.empty.greeting.evening";
+-
+   return "chat.empty.greeting.lateNight";
+ }
+ 
+@@ -52,47 +33,11 @@ export function getNextChatEmptyGreetingDelayMs(date: Date = new Date()) {
+   const tomorrowFirstBoundary = new Date(date);
+   tomorrowFirstBoundary.setDate(tomorrowFirstBoundary.getDate() + 1);
+   tomorrowFirstBoundary.setHours(GREETING_BOUNDARY_HOURS[0], 0, 0, 0);
+-
+   const nextBoundary =
+-    candidates.find((candidate) => candidate.getTime() > date.getTime()) ??
+-    tomorrowFirstBoundary;
+-
++    candidates.find((candidate) => candidate.getTime() > date.getTime()) ?? tomorrowFirstBoundary;
+   return Math.max(1, nextBoundary.getTime() - date.getTime());
+ }
+ 
+-export function resolveGreetingFontSizePx({
+-  availableWidthPx,
+-  naturalTextWidthPx,
+-  compactForRemoteControl = false,
+-}: {
+-  availableWidthPx: number;
+-  naturalTextWidthPx: number;
+-  compactForRemoteControl?: boolean;
+-}) {
+-  if (compactForRemoteControl) {
+-    return GREETING_MIN_FONT_SIZE_PX;
+-  }
+-  if (
+-    !Number.isFinite(availableWidthPx) ||
+-    !Number.isFinite(naturalTextWidthPx) ||
+-    availableWidthPx <= 0 ||
+-    naturalTextWidthPx <= 0 ||
+-    availableWidthPx >= naturalTextWidthPx
+-  ) {
+-    return GREETING_MAX_FONT_SIZE_PX;
+-  }
+-
+-  return Math.max(
+-    GREETING_MIN_FONT_SIZE_PX,
+-    Math.min(
+-      GREETING_MAX_FONT_SIZE_PX,
+-      Math.floor(
+-        GREETING_MAX_FONT_SIZE_PX * (availableWidthPx / naturalTextWidthPx),
+-      ),
+-    ),
+-  );
+-}
+-
+ export function ConversationDraftEmptyState({
+   className,
+   compactForRemoteControl = false,
+@@ -103,177 +48,36 @@ export function ConversationDraftEmptyState({
+   const { intl } = useZCodeIntl();
+   const isOfficeMode = useIsOfficeMode();
+   const [greetingDate, setGreetingDate] = useState(() => new Date());
+-  const [greetingFontSizePx, setGreetingFontSizePx] = useState(
+-    GREETING_MAX_FONT_SIZE_PX,
+-  );
+-  const greetingContainerRef = useRef<HTMLParagraphElement | null>(null);
+-  const greetingMeasurementRef = useRef<HTMLSpanElement | null>(null);
+   const greeting = intl.formatMessage({
+-    id: isOfficeMode
+-      ? "chat.empty.greeting.office"
+-      : getChatEmptyGreetingMessageId(greetingDate),
++    id: isOfficeMode ? "chat.empty.greeting.office" : getChatEmptyGreetingMessageId(greetingDate),
+   });
+ 
+   useEffect(() => {
+-    const timeout = window.setTimeout(() => {
+-      setGreetingDate(new Date());
+-    }, getNextChatEmptyGreetingDelayMs(greetingDate));
+-
+-    return () => {
+-      window.clearTimeout(timeout);
+-    };
++    const timeout = window.setTimeout(
++      () => setGreetingDate(new Date()),
++      getNextChatEmptyGreetingDelayMs(greetingDate),
++    );
++    return () => window.clearTimeout(timeout);
+   }, [greetingDate]);
+ 
+-  useLayoutEffect(() => {
+-    if (compactForRemoteControl) {
+-      setGreetingFontSizePx(GREETING_MIN_FONT_SIZE_PX);
+-      return;
+-    }
+-    const container = greetingContainerRef.current;
+-    const measurement = greetingMeasurementRef.current;
+-    if (!container || !measurement) {
+-      return;
+-    }
+-
+-    let frameId: number | null = null;
+-    const measure = () => {
+-      frameId = null;
+-      const containerStyle = window.getComputedStyle(container);
+-      const horizontalPaddingPx =
+-        Number.parseFloat(containerStyle.paddingLeft) +
+-        Number.parseFloat(containerStyle.paddingRight);
+-      const availableWidthPx = Math.max(
+-        0,
+-        container.getBoundingClientRect().width - horizontalPaddingPx,
+-      );
+-      const naturalTextWidthPx = measurement.getBoundingClientRect().width;
+-      const nextFontSizePx = resolveGreetingFontSizePx({
+-        availableWidthPx,
+-        naturalTextWidthPx,
+-      });
+-
+-      setGreetingFontSizePx((currentFontSizePx) => {
+-        if (currentFontSizePx === nextFontSizePx) {
+-          return currentFontSizePx;
+-        }
+-        logger.debug("[v4-draft-greeting] 标题自身可用宽度变化，更新字号", {
+-          availableWidthPx: Math.round(availableWidthPx),
+-          naturalTextWidthPx: Math.round(naturalTextWidthPx),
+-          previousFontSizePx: currentFontSizePx,
+-          nextFontSizePx,
+-        });
+-        return nextFontSizePx;
+-      });
+-    };
+-    const scheduleMeasure = () => {
+-      if (frameId !== null) {
+-        return;
+-      }
+-      frameId = window.requestAnimationFrame(measure);
+-    };
+-
+-    measure();
+-
+-    if (typeof ResizeObserver === "undefined") {
+-      window.addEventListener("resize", scheduleMeasure);
+-      return () => {
+-        if (frameId !== null) {
+-          window.cancelAnimationFrame(frameId);
+-        }
+-        window.removeEventListener("resize", scheduleMeasure);
+-      };
+-    }
+-
+-    // 标题字号曾直接绑定整个视口宽度，最小窗口里文字两侧仍有大量空间却被
+-    // 强制缩到 20px。分别观察标题容器和 30px 原始文案，只在两者真实相撞时缩小。
+-    const observer = new ResizeObserver(scheduleMeasure);
+-    observer.observe(container);
+-    observer.observe(measurement);
+-    return () => {
+-      if (frameId !== null) {
+-        window.cancelAnimationFrame(frameId);
+-      }
+-      observer.disconnect();
+-    };
+-  }, [compactForRemoteControl, greeting]);
+-
+   return (
+     <div
+       className={cn(
+-        "relative mb-10 flex w-full max-w-2xl flex-col items-center justify-center gap-6 text-foreground sm:mb-8",
++        "xb-reading-rail relative mb-6 flex min-w-0 flex-col items-center justify-center text-foreground",
+         className,
+       )}
+     >
+-      <div
+-        aria-hidden="true"
+-        className={cn(
+-          "pointer-events-none absolute left-1/2 top-1/2 aspect-[5/4] w-[min(72vw,25rem)] -mt-10",
+-          "-translate-x-1/2 -translate-y-1/2 text-foreground-subtlest",
+-        )}
+-      >
+-        <ZCodeEmptyStateLogo className="h-full w-full" />
+-      </div>
+-      <p
+-        ref={greetingContainerRef}
++      {/* 旧背景 Logo 和逐次 JS 字号测量改变了阅读基线；共享字号角色与自然换行
++          在窄窗/分屏下保留可读问候，不再把尺寸测量写成第二份 React 展示状态。 */}
++      <h1
+         data-v4-draft-greeting="true"
+-        style={
+-          {
+-            "--v4-draft-greeting-font-size": `${greetingFontSizePx}px`,
+-          } as CSSProperties
+-        }
+         className={cn(
+-          "relative z-10 w-full px-4 text-center font-medium text-foreground",
+-          compactForRemoteControl
+-            ? "text-xl/[1.2]"
+-            : "text-[length:var(--v4-draft-greeting-font-size)]/[1.2]",
++          "xb-greeting w-full min-w-0 px-4 text-center font-voice text-foreground",
++          compactForRemoteControl ? "text-ui-welcome-compact" : "text-ui-welcome",
+         )}
+       >
+-        <span
+-          ref={greetingMeasurementRef}
+-          aria-hidden="true"
+-          className="pointer-events-none invisible absolute whitespace-nowrap text-3xl/[1.2]"
+-        >
+-          {greeting}
+-        </span>
+-        <span>{greeting}</span>
+-      </p>
++        {greeting}
++      </h1>
+     </div>
+   );
+ }
+-
+-function ZCodeEmptyStateLogo({ className }: { className?: string }) {
+-  return (
+-    <>
+-      {/* 修复原因：夜间资源已自带渐变和透明度，公共容器叠加遮罩会让它重复变淡；渐隐效果只属于浅色线框。 */}
+-      <svg
+-        aria-hidden="true"
+-        className={cn(
+-          className,
+-          "opacity-70 dark:hidden",
+-          "[-webkit-mask-image:linear-gradient(to_bottom,black_0%,transparent_70%,transparent_100%)]",
+-          "[-webkit-mask-repeat:no-repeat] [-webkit-mask-size:100%_100%]",
+-          "[mask-image:linear-gradient(to_bottom,black_0%,transparent_70%,transparent_100%)]",
+-          "[mask-repeat:no-repeat] [mask-size:100%_100%]",
+-        )}
+-        width="400"
+-        height="320"
+-        viewBox="0 0 400 320"
+-        fill="none"
+-        xmlns="http://www.w3.org/2000/svg"
+-      >
+-        <path
+-          d="M398.97 0.5L147.576 319.5H1.03027L37.5996 273.081L120.167 169.603L120.171 169.598L215.342 47.5605L215.343 47.5615L252.424 0.5H398.97ZM264.544 273.271H372.527L336.082 319.498H189.886L202.642 303.307C217.584 284.34 240.398 273.271 264.544 273.271ZM209.164 0.5L202.786 8.58887C183.782 32.6885 154.782 46.752 124.091 46.752H25.9805L62.4268 0.5H209.164Z"
+-          stroke="currentColor"
+-        />
+-      </svg>
+-      {/* 深色资源包含专用渐变与模糊效果，不能通过 currentColor 复刻；主题类保证两套 Logo 互斥显示。 */}
+-      <img
+-        aria-hidden="true"
+-        className={cn(className, "hidden dark:block")}
+-        data-v4-draft-logo="dark"
+-        src={darkEmptyStateLogoUrl}
+-        alt=""
+-      />
+-    </>
+-  );
+-}
+diff --git a/packages/ui/src/v4/ConversationRowView.tsx b/packages/ui/src/v4/ConversationRowView.tsx
+index 98ef6833..6b170c43 100644
+--- a/packages/ui/src/v4/ConversationRowView.tsx
++++ b/packages/ui/src/v4/ConversationRowView.tsx
+@@ -1748,7 +1748,7 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
+       {/* Bugfix：MessageResponse 只消费自身声明的 props，不会把 data-* 透传到真实 DOM，
+           导致 assistant 正文虽然在 JSX 上标了 selectable，框选逻辑却永远找不到该区域。
+           selectable 语义必须放在稳定的 DOM 包装层上，完成态和 streaming 共用同一路径。 */}
+-      <div ref={textElement} data-conversation-selectable="true" className="w-full text-ui-base">
++      <div ref={textElement} data-conversation-selectable="true" className="xb-assistant-content w-full text-ui-prose">
+         <GenUiMessageResponse
+           completed={row.state === "complete"}
+           messageKey={`${row.rowId}:${row.entityId ?? ""}`}
+diff --git a/packages/ui/src/v4/ConversationTimeline.tsx b/packages/ui/src/v4/ConversationTimeline.tsx
+index 56742ae0..ee2f35db 100644
+--- a/packages/ui/src/v4/ConversationTimeline.tsx
++++ b/packages/ui/src/v4/ConversationTimeline.tsx
+@@ -2125,7 +2125,7 @@ function ConversationTimelineImpl({
+             <div
+               className={cn(
+                 centeredEmptyLayout
+-                  ? "flex w-full max-w-2xl shrink-0 items-center justify-center"
++                  ? "xb-reading-rail xb-draft-reading-rail flex w-full shrink-0 items-center justify-center"
+                   : "min-h-0 flex-1",
+                 !centeredEmptyLayout && summaryPanelInlineOffsetClassName,
+               )}
+diff --git a/packages/ui/src/v4/ConversationUserInputBubble.tsx b/packages/ui/src/v4/ConversationUserInputBubble.tsx
+index eaa0f8aa..384375c2 100644
+--- a/packages/ui/src/v4/ConversationUserInputBubble.tsx
++++ b/packages/ui/src/v4/ConversationUserInputBubble.tsx
+@@ -24,7 +24,7 @@ export function ConversationUserInputBubble({
+   return (
+     <div
+       data-v4-user-input-bubble="true"
+-      className="flex max-w-full flex-col gap-2 rounded-xl rounded-tr-xs border border-border bg-surface px-4 py-3 text-ui-base text-foreground @min-[624px]/conversation:max-w-xl"
++      className="xb-user-bubble flex max-w-full flex-col gap-2 rounded-xl bg-user-message-bubble px-4 py-3 text-ui-base text-foreground @min-[624px]/conversation:max-w-xl"
+     >
+       {text.trim() ? (
+         <ConversationUserInputBody contentText={text} rowId={rowId}>
+diff --git a/packages/ui/src/v4/composer/ContextAttachmentPill.tsx b/packages/ui/src/v4/composer/ContextAttachmentPill.tsx
+index 00791913..ce898efd 100644
+--- a/packages/ui/src/v4/composer/ContextAttachmentPill.tsx
++++ b/packages/ui/src/v4/composer/ContextAttachmentPill.tsx
+@@ -40,7 +40,7 @@ export function ContextAttachmentPill({
+           {...triggerProps}
+           aria-label={label}
+           className={cn(
+-            "group flex h-8 max-w-full cursor-pointer select-none items-center gap-1.5 rounded-full border-0 bg-surface py-1.5 text-ui-base font-medium text-foreground transition-all hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
++            "group flex h-8 max-w-full cursor-pointer select-none items-center gap-1.5 rounded-full border-0 bg-surface py-1 text-ui-base font-medium text-foreground transition-all hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+             // 输入框与对话流共用该外壳，但只有输入框存在关闭按钮。
+             // 无条件压缩右 padding 会让对话流 pill 视觉上偏右，因此按删除入口分流间距。
+             onRemoveAll ? "pl-3 pr-1.5" : "px-3",
+@@ -57,7 +57,8 @@ export function ContextAttachmentPill({
+               type="button"
+               variant="ghost"
+               size="icon-xs"
+-              className="size-5 shrink-0 rounded-full text-foreground-subtle opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
++              // 原因：仅 hover 显示会让键盘与触控用户找不到关闭入口；复用 focus-within / hover:none，不新增状态。
++              className="size-6 shrink-0 rounded-full text-foreground-subtle opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+               aria-label={removeLabel}
+               title={removeLabel}
+               onClick={(event) => {
+diff --git a/packages/ui/src/v4/conversationLayout.ts b/packages/ui/src/v4/conversationLayout.ts
+index c6362a98..9153a709 100644
+--- a/packages/ui/src/v4/conversationLayout.ts
++++ b/packages/ui/src/v4/conversationLayout.ts
+@@ -1,10 +1,11 @@
+ import type { ChatViewSummaryPanelVariant } from "@/v4/legacyChatViewTypes.js";
+ 
+-export const CONVERSATION_DRAFT_CONTENT_WIDTH_CLASS_NAME = "max-w-2xl";
++// 消息、空态和同一编辑器 dock 共用阅读轨道，避免打开侧面板时各自改变最大宽度。
++export const CONVERSATION_DRAFT_CONTENT_WIDTH_CLASS_NAME = "xb-reading-rail xb-draft-reading-rail";
+ export const CONVERSATION_CONTENT_WITH_STATUS_PANEL_WIDTH_CLASS_NAME =
+-  "w-full @min-[864px]/conversation:w-[calc(100%_-_6rem)] @min-[864px]/conversation:max-w-4xl @min-[1280px]/conversation:w-[calc(100%_-_24rem)] @min-[1280px]/conversation:max-w-6xl";
++  "xb-reading-rail w-full";
+ export const CONVERSATION_CONTENT_WITHOUT_STATUS_PANEL_WIDTH_CLASS_NAME =
+-  "w-full @min-[864px]/conversation:w-[calc(100%_-_6rem)] @min-[864px]/conversation:max-w-4xl @min-[1280px]/conversation:w-[calc(100%_-_24rem)] @min-[1280px]/conversation:max-w-6xl";
++  "xb-reading-rail w-full";
+ 
+ export const CONVERSATION_STATUS_PANEL_INLINE_OFFSET_CLASS_NAME = "-translate-x-42";
+ export const CONVERSATION_STATUS_PANEL_INLINE_OFFSET_PX = 168;

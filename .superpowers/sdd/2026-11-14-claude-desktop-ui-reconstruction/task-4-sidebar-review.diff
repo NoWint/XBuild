@@ -1,0 +1,1476 @@
+# Task4 assigned-source working-tree review
+
+diff --git a/packages/desktop/test/e2e/ui-shell/command-center-focus.test.ts b/packages/desktop/test/e2e/ui-shell/command-center-focus.test.ts
+index 54e051c9..32a606ae 100644
+--- a/packages/desktop/test/e2e/ui-shell/command-center-focus.test.ts
++++ b/packages/desktop/test/e2e/ui-shell/command-center-focus.test.ts
+@@ -70,30 +70,32 @@ describe("组合输入框焦点", () => {
+           '[data-purpose-section-drag-trigger="projects"]',
+         )!;
+         const titleColorProbe = document.createElement("span");
+         titleColorProbe.className = "text-foreground-subtle";
+         title.parentElement!.appendChild(titleColorProbe);
+         const titleColor = getComputedStyle(titleColorProbe).color;
+         titleColorProbe.remove();
+         const searchRect = button.getBoundingClientRect();
+         const filterRect = filter.getBoundingClientRect();
+         return {
+-          titleUsesBase:
++          titleUsesSmall:
+             parseFloat(getComputedStyle(title).fontSize) ===
+             parseFloat(
+               getComputedStyle(document.documentElement).getPropertyValue("--ui-font-size"),
+-            ),
+-          sectionUsesBase:
++            ) -
++              2,
++          sectionUsesSmall:
+             parseFloat(getComputedStyle(section).fontSize) ===
+             parseFloat(
+               getComputedStyle(document.documentElement).getPropertyValue("--ui-font-size"),
+-            ),
++            ) -
++              2,
+           titleSizeDelta:
+             parseFloat(getComputedStyle(title).fontSize) -
+             parseFloat(getComputedStyle(section).fontSize),
+           titleHasSecondaryColor: getComputedStyle(title).color === titleColor,
+           titleTopSpacing: getComputedStyle(
+             title.closest<HTMLElement>('[data-testid="sidebar-task-list-region"]')!,
+           ).paddingTop,
+           titleBottomSpacing: getComputedStyle(
+             title.closest<HTMLElement>('[data-testid="sidebar-search-toolbar"]')!,
+           ).paddingBottom,
+@@ -109,22 +111,22 @@ describe("组合输入框焦点", () => {
+           buttonGap: filterRect.left - searchRect.right,
+           filterWidth: filterRect.width,
+           filterHeight: filterRect.height,
+           ordered:
+             title.getBoundingClientRect().right <= searchRect.left &&
+             searchRect.right <= filterRect.left,
+           text: button.textContent,
+         };
+       });
+       expect(entrance).toEqual({
+-        titleUsesBase: true,
+-        sectionUsesBase: true,
++        titleUsesSmall: true,
++        sectionUsesSmall: true,
+         titleSizeDelta: 0,
+         titleHasSecondaryColor: true,
+         titleTopSpacing: "12px",
+         titleBottomSpacing: "8px",
+         listDividerWidth: "1px",
+         independentHeader: true,
+         tag: "BUTTON",
+         searchWidth: 24,
+         searchHeight: 24,
+         buttonGap: 4,
+diff --git a/packages/ui/src/TaskListItem.tsx b/packages/ui/src/TaskListItem.tsx
+index 69be23b7..cceeafbc 100644
+--- a/packages/ui/src/TaskListItem.tsx
++++ b/packages/ui/src/TaskListItem.tsx
+@@ -249,20 +249,21 @@ export const MemoTaskItem = memo(function TaskListItem({
+   // V4 runtime/interaction 已由 sessions-index 投影，旧 Zustand map 不再接收
+   // 后台会话 delta。row 直接消费随列表条目到达的 activity sidecar，避免 spinner/attention 假静止。
+   const taskActivity = getTaskListRowActivity(task);
+   const taskAttention = getTaskListAttention(task);
+   const hasPendingInteraction = Boolean(task.pendingInteraction) || taskAttention !== null;
+   const taskAttentionLabel = taskAttention
+     ? intl.formatMessage({
+         id: taskAttention.kind === "userInput" ? "taskList.userInputTag" : "taskList.permissionTag",
+       })
+     : null;
++  // 原因：实时 attention 与 pendingInteraction 都表示等待确认，两个布局统一使用确认色而非成功色。
+   const taskAttentionDisplay =
+     taskAttention && taskAttentionLabel && taskAttention.count > 1
+       ? intl.formatMessage(
+           { id: "taskList.attentionCount" },
+           { label: taskAttentionLabel, count: String(taskAttention.count) },
+         )
+       : taskAttentionLabel;
+   const taskSourceLabel = resolveTaskSourceLabel(task);
+   const taskTitle =
+     task.title ||
+@@ -416,21 +417,21 @@ export const MemoTaskItem = memo(function TaskListItem({
+       intl={intl}
+       session={{
+         workspacePath: task.workspacePath,
+         ...(task.workspaceIdentity ? { workspaceIdentity: task.workspaceIdentity } : {}),
+         sessionId: task.taskId,
+       }}
+     />
+   ) : null;
+   const changeSummaryNode =
+     !hasPendingInteraction && taskChangeSummary ? (
+-      <span className="shrink-0 text-ui-base">
++      <span className="shrink-0 text-ui-caption">
+         {taskChangeSummary.added > 0 ? (
+           <span className="text-diff-added">+{taskChangeSummary.added}</span>
+         ) : null}
+         {taskChangeSummary.removed > 0 ? (
+           <span className="ml-1 text-diff-removed">-{taskChangeSummary.removed}</span>
+         ) : null}
+       </span>
+     ) : null;
+   const shouldRenderArchiveAction =
+     !workspaceActionsDisabled &&
+@@ -464,23 +465,23 @@ export const MemoTaskItem = memo(function TaskListItem({
+         // 普通归档态复用共享 action 的 hover 背景、尺寸和提示。
+         <TaskRowActionButton
+           label={archiveLabel}
+           onClick={handleArchive}
+           showTooltip
+           testId={testId(TID_TASK_ARCHIVE, task.taskId)}
+         >
+           {isRemoteTask ? (
+             // 本地和远端 task 混排时，统一 archive 图标无法提示操作会落在哪个 sqlite。
+             // 远端任务使用 cloud 语义图标，避免用户误把远端归档当成本地归档。
+-            <CloudUpload className="h-3.5 w-3.5" />
++            <CloudUpload className="size-4" />
+           ) : (
+-            <Archive className="h-3.5 w-3.5" />
++            <Archive className="size-4" />
+           )}
+         </TaskRowActionButton>
+       )}
+     </div>
+   ) : null;
+   // 原因：置顶任务常跨项目，查看文件必须保留独立入口；复用共享 action，避免点击选择任务。
+   const fileTreeActionNode =
+     onOpenFileTree &&
+     !workspaceActionsDisabled &&
+     !hasPendingInteraction &&
+@@ -496,42 +497,42 @@ export const MemoTaskItem = memo(function TaskListItem({
+             input: { featureId: "workbench.file", action: "open_tree", trigger: "button" },
+             operation: async () => onOpenFileTree?.(),
+             completed: { resultSource: "local_commit" },
+             failureStage: "file_tree_open",
+           }).catch((cause) => {
+             logger.error("[task-list] 查看文件失败", cause);
+             toast(String(cause));
+           });
+         }}
+       >
+-        <ListTree className="size-3.5" />
++        <ListTree className="size-4" />
+       </TaskRowActionButton>
+     ) : null;
+   const taskActionGroupNode =
+     fileTreeActionNode || archiveActionNode ? (
+       <span data-task-row-actions="true" className="flex shrink-0 items-center gap-0.5">
+         {fileTreeActionNode}
+         {archiveActionNode}
+       </span>
+     ) : null;
+   const pinActionButton = (
+     <Button
+       type="button"
+       variant="ghost"
+       size="icon-xs"
+       disabled={workspaceActionsDisabled}
+       onMouseDown={(event) => {
+         event.preventDefault();
+         event.stopPropagation();
+       }}
+       onClick={handleTogglePin}
+-      className="inline-flex size-4 min-w-0 rounded-sm p-0 text-foreground-subtle !bg-transparent hover:text-foreground"
++      className="inline-flex size-5 min-w-0 rounded-sm p-0 text-foreground-subtle !bg-transparent hover:text-foreground"
+       aria-label={intl.formatMessage({
+         id: isPinned ? "taskList.unpin" : "taskList.pin",
+       })}
+     >
+       <Pin className="size-4" />
+     </Button>
+   );
+   // hover:none 只让右侧 task actions 常驻；如果也用它接管 leading 槽，
+   // 触屏端的错误、未读和 loading 状态会被 Pin 永久替换。
+   const shouldRenderPinAction =
+@@ -560,39 +561,43 @@ export const MemoTaskItem = memo(function TaskListItem({
+       onKeyDown={(event) => {
+         if (event.target !== event.currentTarget) {
+           return;
+         }
+         if (event.key === "Enter" || event.key === " ") {
+           event.preventDefault();
+           handleSelect();
+         }
+       }}
+       className={cn(
+-        "group/task-item flex cursor-pointer gap-2 rounded-lg pl-2.5 pr-1 py-1 transition-[background-color,border-color,box-shadow]",
+-        // 默认行 32px 时前置槽整行居中；长出工作流运行行后行体是两行的纵向列，槽改为对齐首行。
++        "xb-sidebar-row group/task-item flex cursor-pointer gap-2 pl-2.5 pr-1 focus-visible:bg-selected",
++        // 原因：旧 py-1 与标题 h-6 把 compact 行撑至 32px；首行改用共享最小高度，多行仍由内容撑高。
+         variant === "timeline"
+           ? "items-start py-1.5"
+           : hasWorkflowRunLines
+-            ? "items-start"
+-            : "items-center",
++            ? "items-start py-0"
++            : "items-center py-0",
+         isActive ? "bg-selected" : hoverEnabled && "hover:bg-surface-hover",
+       )}
+     >
+       {/* Bugfix: 之前任务列表依赖 divide-y 画分隔线，深色侧栏里每个 item 上下都会出现明显黑线，
+               视觉上像被两条边框夹住。这里改成“列表留白 + item 自己带圆角态”，
+               让 hover/active 的层级由卡片背景承担，不再依赖分隔线。 */}
+ 
+       <div
+         className={cn(
+           "relative flex size-4 shrink-0 items-center justify-center",
+-          // 行体是纵向列（标题行 + 运行行）时前置槽对齐首行而不是整行：默认 24px 首行居中 = 上留 4px。
+-          variant === "timeline" ? "mt-0.5" : hasWorkflowRunLines ? "mt-1" : undefined,
++          // 多行内容的状态槽保持对齐标题通道，不随运行行整体下移。
++          variant === "timeline"
++            ? "mt-0.5"
++            : hasWorkflowRunLines
++              ? "mt-1 max-md:mt-3.5"
++              : undefined,
+         )}
+       >
+         <span
+           aria-hidden="true"
+           className={cn(
+             "flex size-4 items-center justify-center transition-opacity",
+             // SVG 自身旋转会逐帧重算样式；让现有 HTML 槽位合成旋转，保留图标与状态语义。
+             leadingIndicator === "loading" && "animate-spin",
+             shouldRenderPinAction && "hidden",
+             isMobileActive && "invisible",
+@@ -639,40 +644,40 @@ export const MemoTaskItem = memo(function TaskListItem({
+                   aria-label={intl.formatMessage({
+                     id: "taskList.mobileActive",
+                   })}
+                 >
+                   <Smartphone className="size-3.5" />
+                 </span>
+               </ControlHintTooltip>
+             ) : null}
+             {remoteConnectionBadge}
+             <TaskTitleOverflowText
+-              className="text-ui-base text-foreground"
++              className="text-ui-caption text-foreground max-md:text-ui-base"
+               title={taskTitleWithChanges}
+             >
+               {/* Bugfix: task 标题之前使用 truncate，会在长标题末尾显示省略号；
+                       这里统一改为右侧渐隐，避免同一侧栏里出现两种截断语义。 */}
+               {taskTitle}
+             </TaskTitleOverflowText>
+             {task.pendingInteraction ? (
+               <TaskInteractionBadge
+                 interaction={task.pendingInteraction}
+                 formatMessage={(id) => intl.formatMessage({ id })}
+                 onSnoozeCountdown={snoozeInteractionAutoResolution}
+               />
+             ) : taskAttentionDisplay ? (
+-              <Badge className="h-5 shrink-0 border-transparent bg-success/14 px-2 text-ui-base font-medium text-success dark:bg-success/18">
++              <Badge className="h-5 shrink-0 border-transparent bg-interaction-confirmation-surface px-2 text-ui-sm font-medium text-interaction-confirmation-foreground">
+                 {taskAttentionDisplay}
+               </Badge>
+             ) : null}
+           </div>
+-          <div className="flex min-w-0 items-center justify-between gap-2 text-ui-base text-foreground-subtle h-6">
++          <div className="flex min-w-0 items-center justify-between gap-2 text-ui-sm text-foreground-subtle h-6">
+             <div className="flex min-w-0 items-center gap-1.5">
+               <span className="truncate" data-task-workspace-label="true">
+                 {workspaceLabel}
+               </span>
+               {taskSourceLabel ? (
+                 <>
+                   <span aria-hidden="true" className="text-foreground-subtlest">
+                     ·
+                   </span>
+                   <RemoteTaskDeviceLabel task={task} className="truncate" />
+@@ -719,21 +724,21 @@ export const MemoTaskItem = memo(function TaskListItem({
+                 </span>
+               ) : null}
+               {taskActionGroupNode}
+             </div>
+           </div>
+           {workflowRunLinesNode}
+         </div>
+       ) : (
+         <div className="flex min-w-0 flex-1 flex-col">
+           <div className="flex min-w-0 items-center gap-2">
+-            <div className="relative min-w-0 flex h-6 flex-1 flex-wrap items-center gap-1.5">
++            <div className="relative flex min-h-desktop-sidebar-row min-w-0 flex-1 flex-wrap items-center gap-1.5 max-md:min-h-[var(--desktop-touch-row-height)]">
+               {isMobileActive && !shouldSuppressWorkspaceTaskMetadata ? (
+                 <ControlHintTooltip
+                   title={intl.formatMessage({ id: "taskList.mobileActive" })}
+                   side="right"
+                   align="center"
+                   triggerClassName="absolute -left-6 top-1/2 z-10 -translate-y-1/2"
+                 >
+                   <span
+                     data-mobile-active-task="true"
+                     className="inline-flex size-4 items-center justify-center rounded-sm text-success"
+@@ -745,21 +750,21 @@ export const MemoTaskItem = memo(function TaskListItem({
+                         但列表未消费这个状态，用户会误以为只有桌面端在操作。上一版把图标作为标题前的 flex 子项，
+                         会把当前行标题往右挤，造成上下 task 标题不对齐；这里改成绝对定位到原有 leading 槽，
+                         标题文本仍然从原来的位置开始；同时 hover 时隐藏手机标记，把原来的置顶按钮还给用户。 */}
+                     <Smartphone className="size-3.5" />
+                   </span>
+                 </ControlHintTooltip>
+               ) : null}
+               {/* 默认行与 timeline 共用远程断连投影，工作流多行布局不改变连接状态。 */}
+               {remoteConnectionBadge}
+               <TaskTitleOverflowText
+-                className="text-ui-base text-foreground"
++                className="text-ui-caption text-foreground max-md:text-ui-base"
+                 title={taskTitleWithChanges}
+               >
+                 {/* Bugfix: 默认 workspace task item 和 timeline item 共享标题溢出规则；
+                         使用 mask 渐隐而不是省略号，和 grouped task row 保持一致。 */}
+                 {taskTitle}
+               </TaskTitleOverflowText>
+               {changeSummaryNode ? (
+                 <span
+                   className={cn(
+                     isArchiveConfirming || shouldSuppressWorkspaceTaskMetadata
+@@ -770,21 +775,21 @@ export const MemoTaskItem = memo(function TaskListItem({
+                   {changeSummaryNode}
+                 </span>
+               ) : null}
+               {task.pendingInteraction ? (
+                 <TaskInteractionBadge
+                   interaction={task.pendingInteraction}
+                   formatMessage={(id) => intl.formatMessage({ id })}
+                   onSnoozeCountdown={snoozeInteractionAutoResolution}
+                 />
+               ) : taskAttentionDisplay ? (
+-                <Badge className="h-5 shrink-0 border-transparent bg-success/14 px-2 text-ui-sm font-medium text-success dark:bg-success/18">
++                <Badge className="h-5 shrink-0 border-transparent bg-interaction-confirmation-surface px-2 text-ui-sm font-medium text-interaction-confirmation-foreground">
+                   {taskAttentionDisplay}
+                 </Badge>
+               ) : null}
+             </div>
+ 
+             {!hasPendingInteraction ? (
+               // 交互胶囊已经占用右侧状态位；继续显示相对时间会和“等待确认”并排挤压标题。
+               <span
+                 data-task-row-metadata="true"
+                 className={cn(
+diff --git a/packages/ui/src/WorkspaceSidebarFooter.tsx b/packages/ui/src/WorkspaceSidebarFooter.tsx
+index f9e3e5ea..19a7e659 100644
+--- a/packages/ui/src/WorkspaceSidebarFooter.tsx
++++ b/packages/ui/src/WorkspaceSidebarFooter.tsx
+@@ -172,21 +172,21 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
+               <Loader2 className="size-4 animate-spin" />
+               <span className="sr-only">{intl.formatMessage({ id: "common.loading" })}</span>
+             </>
+           ) : (
+             <User className="size-4" />
+           )}
+         </AvatarFallback>
+       </Avatar>
+       <div className="min-w-0 flex-1 overflow-hidden text-left">
+         <div className="flex min-w-0 items-center gap-1.5">
+-          <span className="min-w-0 truncate text-ui-base font-semibold text-foreground">
++          <span className="min-w-0 truncate text-ui-caption font-medium text-foreground max-md:text-ui-base">
+             {profileBadge}
+           </span>
+         </div>
+       </div>
+     </>
+   );
+   const settingsButtonLabel =
+     settingsButtonMode === "back"
+       ? intl.formatMessage({ id: "workspace.backToWorkspace" })
+       : intl.formatMessage({ id: "settings.title" });
+@@ -235,26 +235,25 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
+       {banner}
+       <div className="flex min-w-0 gap-2">
+         <DropdownMenu open={profileMenuOpen} onOpenChange={setProfileMenuOpen}>
+           <DropdownMenuTrigger asChild>
+             {/* Bugfix: 头像和 Login 之前直接绑定到登录动作，导致用户无法从这里打开偏好设置。
+               现在把这一块改成统一的设置菜单入口，登录/退出留在菜单项里，交互职责更清晰。 */}
+             <Button
+               type="button"
+               variant="ghost"
+               size={"lg"}
+-              className="min-w-0 flex-1 justify-start gap-2 overflow-hidden rounded-tl-2xl rounded-bl-2xl border-0 pl-0"
++              className="xb-profile-trigger min-w-0 flex-1 justify-start gap-2 overflow-hidden pl-0"
+               data-testid={TID_LOGIN_TRIGGER}
+               aria-label={profileBadge}
+             >
+-              {/* Bugfix: Button 默认 shrink-0 且带 whitespace-nowrap，超长用户名会把 footer 撑出 sidebar。
+-                这里让触发按钮和文本列都允许收缩，并只在用户名自身做单行截断。 */}
++              {/* 原因：保留超长名称的收缩/截断；移除 border-0 让共享焦点边框真实绘制。 */}
+               {profileContent}
+             </Button>
+           </DropdownMenuTrigger>
+           {/* Bugfix: 菜单内容保持挂载，避免每次点击头像菜单都重建 footer 内部状态。 */}
+           <DropdownMenuContent
+             align="start"
+             className="w-max min-w-50 max-w-[calc(100vw-2rem)]"
+             forceMount
+           >
+             {user ? (
+diff --git a/packages/ui/src/command-center/CommandCenterDialog.tsx b/packages/ui/src/command-center/CommandCenterDialog.tsx
+index b6667036..1ab88769 100644
+--- a/packages/ui/src/command-center/CommandCenterDialog.tsx
++++ b/packages/ui/src/command-center/CommandCenterDialog.tsx
+@@ -247,28 +247,26 @@ export function CommandCenterScopeButton({
+   children,
+ }: {
+   active: boolean;
+   label: string;
+   onClick: () => void;
+   children: ReactNode;
+ }) {
+   return (
+     <button
+       type="button"
++      data-slot="button"
+       role="tab"
+       aria-selected={active}
+       onClick={onClick}
+       className={cn(
+-        // scope tabs 是可交互的范围切换按钮，按 DESIGN.md 语义角色属于
+-        // common buttons，应使用 text-ui-base；不能用 text-ui-xs（10px，badge/
+-        // counter 专用），否则字号过小。同时与上方搜索输入框 (text-ui-base) 保持一致。
+-        "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-ui-base font-medium leading-none transition-colors",
++        "inline-flex min-h-desktop-sidebar-row shrink-0 items-center gap-1.5 rounded-md border px-2 text-ui-caption font-medium leading-none transition-colors max-md:min-h-[var(--desktop-touch-row-height)]",
+         active
+           ? "border-border bg-selected text-foreground"
+           : "border-transparent text-foreground-subtle hover:bg-surface-hover hover:text-foreground",
+       )}
+     >
+       {children}
+       <span>{label}</span>
+     </button>
+   );
+ }
+@@ -298,21 +296,21 @@ function scopeToPrefix(scope: CommandCenterSearchScope): string {
+ export function CommandCenterConversationTimestamp({
+   className,
+   children,
+ }: {
+   className?: string;
+   children: ReactNode;
+ }) {
+   return (
+     <span
+       className={cn(
+-        "max-w-12 shrink-0 truncate font-sans text-ui-sm tracking-normal text-foreground-subtlest",
++        "max-w-12 shrink-0 truncate font-sans text-ui-sm tracking-normal text-foreground-subtle",
+         className,
+       )}
+     >
+       {children}
+     </span>
+   );
+ }
+ 
+ /**
+  * 命令中心搜索历史区：分区标题 + 历史 chip + 清除/展开按钮。
+@@ -344,56 +342,59 @@ export function CommandCenterSearchHistory({
+   expandLabel: string;
+   collapseLabel: string;
+ }) {
+   const canExpand = entries.length > 6;
+   return (
+     <>
+       <div className="flex items-center gap-2 px-3 pt-2 text-ui-sm font-medium text-foreground-subtle">
+         <span>{historyLabel}</span>
+         <button
+           type="button"
++          data-slot="button"
+           aria-label={clearLabel}
+-          className="ml-auto inline-grid size-6 place-items-center rounded-md text-foreground-subtlest hover:bg-surface-hover hover:text-foreground"
++          className="ml-auto inline-grid size-6 place-items-center rounded-md border border-transparent text-foreground-subtlest hover:bg-surface-hover hover:text-foreground"
+           onClick={onClear}
+         >
+           <Trash2Icon className="size-3.5" />
+         </button>
+       </div>
+       <div
+         className={cn(
+           "relative flex flex-wrap gap-1.5 overflow-hidden px-3 pt-1 pb-2 pr-11",
+           expanded ? "" : "max-h-[34px]",
+         )}
+       >
+         {entries.map((entry) => {
+           const prefix = scopeToPrefix(entry.scope);
+           return (
+             <button
+               key={`${entry.scope}:${entry.query}:${entry.updatedAt}`}
+               type="button"
++              data-slot="button"
+               // text-ui-base 随 --ui-font-size（12–20px）缩放，不能用固定 h-5
+               // 否则 20px 字号下内容区（20px - 2px 边框 = 18px）装不下字体行盒，
+               // 配合外层 overflow-hidden 会裁切文字。改用 min-h-5 + py-0.5 + leading-none
+               // 让高度随字号增长，保证 12–20px 全范围可读。
+               className="inline-flex min-h-5 max-w-44 shrink-0 items-center gap-1 rounded-full border border-border px-2 py-0.5 leading-none text-ui-base text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+               onClick={() => onPickEntry(entry)}
+             >
+               {prefix ? <span className="font-mono text-ui-xs text-brand">{prefix}</span> : null}
+               <span className="min-w-0 truncate">{entry.query}</span>
+             </button>
+           );
+         })}
+         {canExpand ? (
+           <button
+             type="button"
++            data-slot="button"
+             aria-label={expanded ? collapseLabel : expandLabel}
+-            className="absolute top-1 right-3 inline-grid size-6 place-items-center rounded-md text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
++            className="absolute top-1 right-3 inline-grid size-6 place-items-center rounded-md border border-transparent text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+             onClick={onToggleExpanded}
+           >
+             <ChevronDownIcon
+               className={cn("size-3.5 transition-transform", expanded ? "rotate-180" : "")}
+             />
+           </button>
+         ) : null}
+       </div>
+     </>
+   );
+@@ -723,21 +724,22 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+   const showHistory = !hasSearchQuery && historyEntries.length > 0;
+ 
+   const renderMoreRow = (sectionId: CommandCenterSectionId, count: number) => {
+     if (expandedSections.has(sectionId) || count <= COMMAND_CENTER_SECTION_LIMIT) {
+       return null;
+     }
+ 
+     return (
+       <button
+         type="button"
+-        className="mt-0.5 flex min-h-7 w-full items-center gap-1.5 rounded-xl px-2.5 pl-8 text-left text-ui-base text-foreground-subtle hover:bg-menu-hover hover:text-foreground"
++        data-slot="button"
++        className="xb-sidebar-row mt-0.5 flex w-full items-center gap-1.5 rounded-md px-2.5 pl-8 text-left text-ui-caption text-foreground-subtle hover:bg-menu-hover hover:text-foreground"
+         onClick={() => setExpandedSections((current) => new Set(current).add(sectionId))}
+       >
+         {intl.formatMessage({ id: "commandCenter.moreResults" })}
+         <ChevronDownIcon className="size-3.5" />
+       </button>
+     );
+   };
+ 
+   const renderRecentChangesSection = ({
+     rows = recentChangePreviewRows,
+@@ -760,21 +762,21 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+         {rows.map((file) => {
+           const relativePath = toWorkspaceRelativePath(workspaceAbsPath, file.path);
+           const descriptor = resolveFileDisplayDescriptor(file.path);
+           return (
+             <CommandItem
+               key={file.path}
+               value={`${relativePath} +${file.added} -${file.removed}`}
+               className={quickPickItemClassName}
+               onSelect={() => selectRecentChange(file)}
+             >
+-              <FileDisplayIcon src={descriptor.fileIconSrc} size={14} className="shrink-0" />
++              <FileDisplayIcon src={descriptor.fileIconSrc} size={16} className="shrink-0" />
+               <span className="min-w-0 flex-1 truncate">{relativePath}</span>
+               <CommandShortcut className={quickPickMetadataClassName}>
+                 <span className="text-diff-added">+{file.added}</span>{" "}
+                 <span className="text-diff-removed">-{file.removed}</span>
+               </CommandShortcut>
+             </CommandItem>
+           );
+         })}
+       </CommandGroup>
+     );
+@@ -801,21 +803,21 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+         {rows.map((task) => {
+           const title = getTaskTitle(task, intl.formatMessage({ id: "taskList.untitled" }));
+           // Bugfix：cmdk 按 value 判断选中；标题可重复，必须用工作区身份和任务 ID 隔离重名行。
+           return (
+             <CommandItem
+               key={`${task.workspaceIdentity?.trim() || task.workspacePath}:${task.taskId}`}
+               value={`recent-task:${task.workspaceIdentity?.trim() || task.workspacePath}:${task.taskId}`}
+               className={quickPickItemClassName}
+               onSelect={() => selectRecentTask(task)}
+             >
+-              <MessageSquareIcon className="size-3.5 text-foreground-subtle" />
++              <MessageSquareIcon className="size-4 text-foreground-subtle" />
+               <span className="min-w-0 flex-1 truncate">{title}</span>
+               <CommandShortcut className={quickPickMetadataClassName}>
+                 {formatTaskRelativeTime(task.updatedAt, intl)}
+               </CommandShortcut>
+             </CommandItem>
+           );
+         })}
+       </CommandGroup>
+     );
+   };
+@@ -835,21 +837,21 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+         {section.commands.map(({ command, title }) => {
+           const Icon = QUICK_PICK_ICON_BY_KIND[command.icon];
+           return (
+             <CommandItem
+               key={command.id}
+               value={`${title} ${command.keywords.join(" ")}`}
+               disabled={command.disabled}
+               className={quickPickItemClassName}
+               onSelect={() => runCommand(command)}
+             >
+-              <Icon className="size-3.5 text-foreground-subtle" />
++              <Icon className="size-4 text-foreground-subtle" />
+               <span className="min-w-0 flex-1 truncate">
+                 <HighlightedMatchText text={title} query={searchQuery} />
+               </span>
+               {command.shortcut ? (
+                 <CommandShortcut className={quickPickShortcutPillClassName}>
+                   {command.shortcut}
+                 </CommandShortcut>
+               ) : null}
+             </CommandItem>
+           );
+@@ -886,27 +888,27 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+             task.workspacePath;
+           const searchSnippet = row.searchSnippet?.trim();
+           return (
+             <CommandItem
+               key={row.key}
+               // 搜索结果沿用含工作区身份、任务 ID 和片段序号的行 key，避免同文案一起选中。
+               value={`task-result:${row.key}`}
+               className={quickPickItemClassName}
+               onSelect={() => selectTask(row)}
+             >
+-              <MessageSquareIcon className="size-3.5 text-foreground-subtle" />
++              <MessageSquareIcon className="size-4 text-foreground-subtle" />
+               <span className="flex min-w-0 flex-1 flex-col justify-center py-0.5">
+-                <span className="truncate text-ui-base leading-5 font-normal text-foreground">
++                <span className="truncate text-ui-caption leading-5 font-normal text-foreground">
+                   <HighlightedMatchText text={title} query={searchQuery} />
+                 </span>
+                 {searchSnippet ? (
+-                  <span className="min-w-0 truncate text-ui-base leading-4 text-foreground-subtle">
++                  <span className="min-w-0 truncate text-ui-sm leading-4 text-foreground-subtle">
+                     <HighlightedMatchText text={searchSnippet} query={searchQuery} />
+                   </span>
+                 ) : null}
+               </span>
+               <CommandShortcut className={quickPickMetadataClassName}>
+                 {workspaceLabel}
+               </CommandShortcut>
+               <CommandCenterConversationTimestamp>
+                 {formatTaskRelativeTime(task.updatedAt, intl)}
+               </CommandCenterConversationTimestamp>
+@@ -943,21 +945,21 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+         {visibleRows.map((entry) => {
+           const descriptor = resolveFileDisplayDescriptor(entry.path);
+           const directory = getWorkspaceFileDirectory(entry);
+           return (
+             <CommandItem
+               key={entry.path}
+               value={`${entry.name} ${entry.relativePath}`}
+               className={quickPickItemClassName}
+               onSelect={() => selectFile(entry)}
+             >
+-              <FileDisplayIcon src={descriptor.fileIconSrc} size={14} className="shrink-0" />
++              <FileDisplayIcon src={descriptor.fileIconSrc} size={16} className="shrink-0" />
+               <span className="min-w-0 flex-1 truncate">
+                 <HighlightedMatchText text={entry.name} query={searchQuery} />
+               </span>
+               {directory ? (
+                 <CommandShortcut className={quickPickMetadataClassName}>
+                   <HighlightedMatchText text={directory} query={searchQuery} />
+                 </CommandShortcut>
+               ) : null}
+             </CommandItem>
+           );
+@@ -998,61 +1000,61 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
+   return (
+     <CommandDialog
+       open={open}
+       onOpenChange={onOpenChange}
+       title={intl.formatMessage({ id: "quickPick.title" })}
+       description={intl.formatMessage({ id: "quickPick.description" })}
+       className={commandCenterDialogClassName}
+     >
+       <Command shouldFilter={false} loop className={quickPickCommandClassName}>
+         <div className="border-b border-border px-2 pt-2 pb-2">
+-          <div className="flex h-8 items-center gap-2 rounded-full border border-input-border bg-input px-2.5 transition-colors hover:border-input-border-hover focus-within:border-input-border-focused focus-within:bg-input-focused">
++          <div className="flex h-8 items-center gap-2 rounded-lg border border-input-border bg-input px-2.5 transition-colors hover:border-input-border-hover focus-within:border-input-border-focused focus-within:bg-input-focused max-md:h-[var(--desktop-touch-row-height)]">
+             <SearchIcon className="size-4 shrink-0 text-foreground-subtlest" />
+             <CommandPrimitive.Input
+               value={rawQuery}
+               onValueChange={setRawQuery}
+               placeholder={intl.formatMessage({ id: "commandCenter.placeholder" })}
+-              className="min-w-0 flex-1 bg-transparent text-ui-base leading-5 text-foreground outline-none placeholder:text-foreground-subtlest"
++              className="min-w-0 flex-1 bg-transparent text-ui-base leading-5 text-foreground outline-none placeholder:text-foreground-subtlest max-md:text-mobile-input-safe"
+             />
+           </div>
+           <div
+             role="tablist"
+             aria-label={intl.formatMessage({ id: "commandCenter.scopeTabs" })}
+             className="-mx-1 mt-1.5 flex gap-1 overflow-x-auto px-1 pb-0.5 scrollbar-hide"
+           >
+             <CommandCenterScopeButton
+               active={activeScope === "all"}
+               label={intl.formatMessage({ id: "commandCenter.scope.all" })}
+               onClick={() => setScope("all")}
+             >
+-              <ListIcon className="size-3" />
++              <ListIcon className="size-4" />
+             </CommandCenterScopeButton>
+             <CommandCenterScopeButton
+               active={activeScope === "commands"}
+               label={intl.formatMessage({ id: "commandCenter.scope.commands" })}
+               onClick={() => setScope("commands")}
+             >
+-              <RocketIcon className="size-3" />
++              <RocketIcon className="size-4" />
+             </CommandCenterScopeButton>
+             <CommandCenterScopeButton
+               active={activeScope === "conversations"}
+               label={intl.formatMessage({ id: "commandCenter.scope.conversations" })}
+               onClick={() => setScope("conversations")}
+             >
+-              <MessagesSquareIcon className="size-3" />
++              <MessagesSquareIcon className="size-4" />
+             </CommandCenterScopeButton>
+             <CommandCenterScopeButton
+               active={activeScope === "files"}
+               label={intl.formatMessage({ id: "commandCenter.scope.files" })}
+               onClick={() => setScope("files")}
+             >
+-              <FileIcon className="size-3" />
++              <FileIcon className="size-4" />
+             </CommandCenterScopeButton>
+           </div>
+         </div>
+         <CommandList className={commandCenterListClassName}>
+           {!hasSearchQuery ? (
+             renderDefaultSections()
+           ) : hasAnySearchResults || hasSearchStatus ? (
+             <>
+               {renderCommandSections()}
+               {renderConversationSection()}
+diff --git a/packages/ui/src/project-sidebar/ProjectNodeContent.tsx b/packages/ui/src/project-sidebar/ProjectNodeContent.tsx
+index 3d617f97..0e0e54c5 100644
+--- a/packages/ui/src/project-sidebar/ProjectNodeContent.tsx
++++ b/packages/ui/src/project-sidebar/ProjectNodeContent.tsx
+@@ -221,33 +221,33 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
+                   const rect = event.currentTarget.getBoundingClientRect();
+                   event.currentTarget.dispatchEvent(
+                     new MouseEvent("contextmenu", {
+                       bubbles: true,
+                       clientX: rect.left + 24,
+                       clientY: rect.bottom,
+                     }),
+                   );
+                 }
+               }}
+-              className="group/project-row ml-2 flex h-8 min-w-0 items-center gap-1 rounded-lg pr-1 hover:bg-surface-hover"
++              className="xb-sidebar-row group/project-row ml-2 flex min-w-0 items-center gap-1 pr-1 hover:bg-surface-hover focus-visible:bg-selected"
+             >
+               {/* 标题仍可展开历史；失效提示仅绑定禁用的操作按钮，避免悬停整行也弹出。 */}
+               <span className="flex min-w-0 flex-1 shrink-0">
+                 <CollapsibleTrigger asChild>
+                   <Button
+                     ref={setActivatorNodeRef}
+                     {...(dragEnabled ? attributes : {})}
+                     {...(dragEnabled ? listeners : {})}
+                     variant="ghost"
+                     className={cn(
+                       dragEnabled ? "touch-none" : "touch-pan-y",
+-                      "flex h-8 min-w-0 flex-1 justify-start gap-2 rounded-lg pl-2.5 pr-1 text-left text-foreground hover:bg-transparent hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-foreground",
++                      "xb-sidebar-row flex h-auto min-w-0 flex-1 justify-start gap-2 pl-2.5 pr-1 py-0 text-left text-ui-caption text-foreground hover:bg-transparent hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-foreground",
+                       primaryRootDisabledReason && "opacity-50",
+                     )}
+                     data-testid="virtual-project-toggle"
+                     // dnd-kit 的 attributes 按可排序性给出 aria-disabled，不能覆盖标题本身的不可用状态。
+                     aria-disabled={false}
+                   >
+                     {/* 置顶提示复用左侧固定槽位；仅悬停时替换图标，避免名称右侧常驻钉子占位。 */}
+                     <span
+                       className="flex size-4 shrink-0 items-center justify-center"
+                       aria-hidden="true"
+@@ -267,21 +267,21 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
+                             className="size-4 shrink-0 text-foreground-subtle"
+                           />
+                         )}
+                       </span>
+                       {project.pinned ? (
+                         <Pin className="hidden size-4 text-foreground-subtle group-hover/project-row:block" />
+                       ) : null}
+                     </span>
+                     {/* 不同字号按框居中会让设备名基线上浮；文字单独对齐基线，外层图标仍居中。 */}
+                     <span className="flex min-w-0 items-baseline gap-2">
+-                      <span className="truncate text-ui-base text-foreground-subtle">
++                      <span className="truncate text-ui-caption text-foreground-subtle max-md:text-ui-base">
+                         {project.name}
+                       </span>
+                       {remoteHost && !hideDeviceName ? (
+                         <span
+                           data-testid="project-device"
+                           className="max-w-24 truncate text-ui-sm text-remote-foreground-muted"
+                         >
+                           {deviceLabel || remoteHostLabel(remoteHost)}
+                         </span>
+                       ) : null}
+@@ -335,21 +335,21 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
+                   <ControlHintTooltip title={more}>
+                     <DropdownMenuTrigger asChild>
+                       <Button
+                         data-testid="virtual-project-menu"
+                         variant="ghost"
+                         size="icon-sm"
+                         disabled={!management.length}
+                         aria-label={more}
+                         className="text-foreground-subtle hover:text-foreground"
+                       >
+-                        <Ellipsis className="size-3.5" />
++                        <Ellipsis className="size-4" />
+                       </Button>
+                     </DropdownMenuTrigger>
+                   </ControlHintTooltip>
+                   <DropdownMenuContent align="end">
+                     <ProjectMenuItems actions={management} />
+                   </DropdownMenuContent>
+                 </DropdownMenu>
+                 {availability.online ? (
+                   <>
+                     {/* 主目录失效时多 root 也复用禁用按钮，避免菜单仍能打开附加目录。 */}
+@@ -357,52 +357,52 @@ export const ProjectNodeContent = memo(function ProjectNodeContent({
+                       <DropdownMenu modal={false}>
+                         <ControlHintTooltip title={showFiles}>
+                           <DropdownMenuTrigger asChild>
+                             <Button
+                               data-testid="virtual-project-files"
+                               variant="ghost"
+                               size="icon-sm"
+                               aria-label={showFiles}
+                               className="text-foreground-subtle hover:text-foreground"
+                             >
+-                              <ListTree className="size-3.5" />
++                              <ListTree className="size-4" />
+                             </Button>
+                           </DropdownMenuTrigger>
+                         </ControlHintTooltip>
+                         <DropdownMenuContent align="end">
+                           <ProjectMenuItems actions={files} />
+                         </DropdownMenuContent>
+                       </DropdownMenu>
+                     ) : (
+                       <TaskRowActionButton
+                         testId="virtual-project-files"
+                         label={showFiles}
+                         showTooltip
+                         disabledReason={
+                           primaryRootDisabledReason ??
+                           (!files.length || !onViewFiles ? msg("noFolders") : undefined)
+                         }
+                         className="text-foreground-subtle hover:text-foreground"
+                         onClick={() => files[0]?.run()}
+                       >
+-                        <ListTree className="size-3.5" />
++                        <ListTree className="size-4" />
+                       </TaskRowActionButton>
+                     )}
+                     <TaskRowActionButton
+                       testId="virtual-project-create-task"
+                       label={msg("createTask")}
+                       showTooltip
+                       disabledReason={primaryRootDisabledReason}
+                       className="text-foreground-subtle hover:text-foreground"
+                       onClick={onCreate}
+                     >
+-                      <MessageCirclePlus className="size-3.5" />
++                      <MessageCirclePlus className="size-4" />
+                     </TaskRowActionButton>
+                   </>
+                 ) : null}
+               </div>
+             </div>
+           </ContextMenuTrigger>
+         </RemoteIdentityHoverCard>
+         {/* 非模态菜单只负责导航，避免退出动画与编辑弹窗交错后残留指针锁。 */}
+         <ContextMenuContent>
+           <ProjectMenuItems actions={contextActions} context />
+diff --git a/packages/ui/src/quickpick/quickPickStyles.ts b/packages/ui/src/quickpick/quickPickStyles.ts
+index d95daba4..7bb6a083 100644
+--- a/packages/ui/src/quickpick/quickPickStyles.ts
++++ b/packages/ui/src/quickpick/quickPickStyles.ts
+@@ -1,16 +1,19 @@
+ export const quickPickDialogClassName =
+   "top-1/2 max-w-lg -translate-y-1/2 overflow-hidden rounded-2xl! border-popover-border bg-popover p-0 shadow-md";
+ 
+-export const quickPickCommandClassName = "rounded-2xl bg-popover p-0.5 text-foreground";
++// 原因：CommandGroup 显式声明 base 标题；只在 quick pick 范围覆盖为分区辅助字号。
++export const quickPickCommandClassName =
++  "rounded-2xl bg-popover p-0.5 text-foreground [&_[cmdk-group-heading]]:text-ui-sm!";
+ 
+ export const quickPickInputClassName = "text-ui-base";
+ 
+ export const quickPickListClassName = "max-h-[min(460px,64vh)] py-0.5";
+ 
+-export const quickPickItemClassName = "min-h-8 items-center rounded-xl px-2.5 text-ui-base";
++export const quickPickItemClassName =
++  "xb-sidebar-row items-center rounded-md px-2.5 py-0.5 text-ui-caption";
+ 
+ export const quickPickShortcutPillClassName =
+-  "inline-flex h-4 min-w-7 items-center justify-center rounded-sm bg-surface px-1 py-0 font-sans text-ui-base leading-none tracking-normal text-foreground-subtle";
++  "inline-flex h-4 min-w-7 items-center justify-center rounded-sm bg-surface px-1 py-0 font-sans text-ui-xs leading-none tracking-normal text-foreground-subtle";
+ 
+ export const quickPickMetadataClassName =
+-  "max-w-[45%] truncate font-sans text-ui-base leading-none tracking-normal text-foreground-subtle";
++  "max-w-[45%] truncate font-sans text-ui-sm leading-none tracking-normal text-foreground-subtle";
+diff --git a/packages/ui/test/browser/manual-review/pending/sidebar-user-id.fixture.tsx b/packages/ui/test/browser/manual-review/pending/sidebar-user-id.fixture.tsx
+index 084e2955..2d7b3a14 100644
+--- a/packages/ui/test/browser/manual-review/pending/sidebar-user-id.fixture.tsx
++++ b/packages/ui/test/browser/manual-review/pending/sidebar-user-id.fixture.tsx
+@@ -1,35 +1,211 @@
++import { useState } from "react";
+ import { createRoot } from "react-dom/client";
++import type { ZCodeTaskMeta } from "@zcode/shared";
+ import { WorkspaceSidebarFooter } from "@/WorkspaceSidebarFooter.js";
+-import { ZCodeIntlProvider } from "@/i18n/IntlProvider.js";
++import { ZCodeIntlProvider, useZCodeIntl } from "@/i18n/IntlProvider.js";
+ import { TooltipProvider } from "@/components/ui/tooltip.js";
++import { Collapsible } from "@/components/ui/collapsible.js";
++import { ProjectNodeContent } from "@/project-sidebar/ProjectNodeContent.js";
++import { MemoTaskItem } from "@/TaskListItem.js";
++import { CommandCenterDialog } from "@/command-center/CommandCenterDialog.js";
++import { attachTaskListRowActivity } from "@/v4/taskListRowActivity.js";
+ import "@/styles.css";
+ 
+ const params = new URLSearchParams(location.search);
+ const theme = params.get("theme") === "dark" ? "dark" : "light";
+ const locale = params.get("locale") === "en-US" ? "en-US" : "zh-CN";
+ document.documentElement.className = `theme-zai-${theme}`;
++const longTitle = "A long conversation and project title ".repeat(8);
++const task: ZCodeTaskMeta = {
++  taskId: "fixture-task",
++  traceId: "00000000000000000000000000000000" as ZCodeTaskMeta["traceId"],
++  workspacePath: "/fixture/workspace",
++  title: longTitle,
++  createdAt: 1,
++  updatedAt: 1,
++  mode: "default",
++};
++const workflowTask = attachTaskListRowActivity(
++  { ...task, taskId: "workflow-task" },
++  {
++    phase: "completedSuccess",
++    lastActivityAt: 1,
++    hasBackgroundWork: true,
++    workflowActivity: {
++      runs: [
++        {
++          runId: "fixture-run",
++          status: "running",
++          currentPhase: "Review",
++          agentsWorking: 1,
++          phases: [{ name: "Review", status: "running" }],
++        },
++      ],
++    },
++  },
++);
++const attentionTask = attachTaskListRowActivity(
++  { ...task, taskId: "attention-task" },
++  {
++    phase: "running",
++    lastActivityAt: 1,
++    hasBackgroundWork: false,
++    pendingInteractions: { permissionCount: 1, userInputCount: 0 },
++  },
++);
++
++// 只在浏览器验收中提供固定输入；真实组件仍执行自身菜单、查询和键盘逻辑。
++function SidebarAcceptance() {
++  const { intl } = useZCodeIntl();
++  const [action, setAction] = useState("none");
++  const [expanded, setExpanded] = useState(false);
++  const [searchOpen, setSearchOpen] = useState(false);
++  const [draft, setDraft] = useState("unsent draft");
++  const surface = params.get("surface");
++  const sharedTaskProps = {
++    workspacePath: task.workspacePath,
++    isPinned: true,
++    isActive: false,
++    isArchiveConfirming: false,
++    onSelectTask: (taskId: string) => setAction(`select:${taskId}`),
++    onArchiveTaskInline: (event: React.MouseEvent, taskId: string) => {
++      event.stopPropagation();
++      setAction(`archive:${taskId}`);
++    },
++    onCancelArchiveConfirm: () => {},
++    onTogglePinTask: (taskId: string, pinned: boolean) => setAction(`pin:${taskId}:${pinned}`),
++    onStartRenameTask: () => {},
++    onArchiveTask: () => {},
++    onMarkTaskAsUnread: () => {},
++    intl,
++  };
++  return (
++    <div className="flex h-screen w-72 max-w-full flex-col justify-end bg-sidebar">
++      {surface === "rows" ? (
++        <div className="flex flex-1 flex-col gap-2 py-4">
++          <Collapsible open={expanded} onOpenChange={setExpanded}>
++            <ProjectNodeContent
++              project={{
++                id: "fixture-project",
++                hostId: "local",
++                name: longTitle,
++                nameOverridden: false,
++                roots: [{ rootPath: task.workspacePath, position: 0, isPrimary: true }],
++                position: 0,
++                pinned: false,
++                deleted: false,
++                createdAt: 1,
++                updatedAt: 1,
++              }}
++              expanded={expanded}
++              onExpandedChange={setExpanded}
++              isOpen={expanded}
++              editable
++              canOpen
++              dragEnabled={false}
++              attributes={{
++                role: "button",
++                tabIndex: 0,
++                "aria-disabled": false,
++                "aria-pressed": undefined,
++                "aria-roledescription": "sortable",
++                "aria-describedby": "",
++              }}
++              listeners={undefined}
++              setActivatorNodeRef={() => {}}
++              tasks={[]}
++              onCreate={() => setAction("project:create")}
++              onViewFiles={() => setAction("project:files")}
++              onEdit={() => setAction("project:edit")}
++              onDelete={() => setAction("project:delete")}
++              onPin={() => setAction("project:pin")}
++              onMove={() => {}}
++              onSelect={() => {}}
++              refresh={async () => {}}
++            />
++          </Collapsible>
++          <ul className="px-2">
++            <MemoTaskItem
++              {...sharedTaskProps}
++              task={task}
++              onOpenFileTree={() => setAction("task:files")}
++            />
++            <MemoTaskItem
++              {...sharedTaskProps}
++              task={{ ...task, taskId: "timeline-task" }}
++              variant="timeline"
++            />
++            <MemoTaskItem {...sharedTaskProps} task={workflowTask} />
++            <MemoTaskItem {...sharedTaskProps} task={attentionTask} />
++          </ul>
++        </div>
++      ) : null}
++      {surface === "search" ? (
++        <>
++          <input
++            aria-label="Unsent draft"
++            value={draft}
++            onChange={(event) => setDraft(event.target.value)}
++          />
++          <button type="button" onClick={() => setSearchOpen(true)}>
++            Open search
++          </button>
++          <CommandCenterDialog
++            open={searchOpen}
++            onOpenChange={setSearchOpen}
++            workspaceAbsPath={task.workspacePath}
++            workspaceTabs={[]}
++            commands={[
++              {
++                id: "fixture-settings",
++                sectionId: "configure",
++                titleId: "settings.title",
++                icon: "settings",
++                keywords: ["preferences", "settings"],
++                shortcut: "Ctrl+,",
++                run: () => setAction("search:settings"),
++              },
++              {
++                id: "fixture-unavailable",
++                sectionId: "configure",
++                titleId: "app.logout",
++                icon: "logout",
++                keywords: ["logout"],
++                disabled: true,
++                run: () => setAction("search:disabled"),
++              },
++            ]}
++            onSelectTask={() => setAction("search:task")}
++            onOpenCodeViewer={() => setAction("search:file")}
++          />
++        </>
++      ) : null}
++      <WorkspaceSidebarFooter
++        theme={theme}
++        localeMenuValue={locale}
++        onLocaleChange={(value) => setAction(`locale:${value}`)}
++        onThemeChange={(value) => setAction(`theme:${value}`)}
++        onSettingsButtonClick={() => setAction("settings")}
++        onLogout={() => setAction("logout")}
++        isDesktop={params.get("mobile") !== "1"}
++        user={
++          params.get("guest") === "1"
++            ? null
++            : {
++                id: params.get("id") ?? "12345678901234567890",
++                username: "Alex",
++                displayName: params.get("name") ?? "Alex",
++              }
++        }
++      />
++      <output data-testid="fixture-action">{action}</output>
++    </div>
++  );
++}
+ createRoot(document.getElementById("root")!).render(
+   <ZCodeIntlProvider initialLocale={locale}>
+     <TooltipProvider>
+-      <div className="flex h-screen w-64 max-w-full flex-col justify-end bg-sidebar">
+-        <WorkspaceSidebarFooter
+-          theme={theme}
+-          localeMenuValue={locale}
+-          onLocaleChange={() => {}}
+-          onThemeChange={() => {}}
+-          onLogout={() => {}}
+-          isDesktop={params.get("mobile") !== "1"}
+-          user={
+-            params.get("guest") === "1"
+-              ? null
+-              : {
+-                  id: params.get("id") ?? "12345678901234567890",
+-                  username: "Alex",
+-                  displayName: "Alex",
+-                }
+-          }
+-        />
+-      </div>
++      <SidebarAcceptance />
+     </TooltipProvider>
+   </ZCodeIntlProvider>,
+ );
+diff --git a/packages/ui/test/browser/manual-review/pending/sidebar-user-id.test.mjs b/packages/ui/test/browser/manual-review/pending/sidebar-user-id.test.mjs
+index 84bd46b3..86ab188b 100644
+--- a/packages/ui/test/browser/manual-review/pending/sidebar-user-id.test.mjs
++++ b/packages/ui/test/browser/manual-review/pending/sidebar-user-id.test.mjs
+@@ -14,27 +14,31 @@ let server, browser, origin;
+ before(async () => {
+   await mkdir(artifacts, { recursive: true });
+   server = await createServer({
+     root,
+     configFile: false,
+     plugins: [
+       {
+         name: "footer-fixture-boundaries",
+         load(id) {
+           if (id.endsWith("/hooks/usePlatform.tsx"))
+-            return "export const usePlatform=()=>({executeDesktopCommand:async()=>{}});";
++            return "export const usePlatform=()=>({executeDesktopCommand:async()=>{}}); export const useOptionalPlatform=()=>null; export const PlatformProvider=({children})=>children;";
++          if (id.endsWith("/hooks/useGlobalTaskList.ts"))
++            return "const items=[]; export const useGlobalTaskList=()=>({items,loading:false});";
++          if (id.endsWith("/hooks/useServices.tsx"))
++            return 'export const useServices=()=>({fileService:{}}); export const useOptionalServices=()=>null; export const useTerminalOwnerId=()=>undefined; export const useComposerClientNamespace=()=>"fixture"; export const ServiceProvider=({children})=>children;';
+           if (id.endsWith("/rewards/RewardsProvider.tsx"))
+             return "export const useOpenRewards=()=>()=>{};";
+           if (id.endsWith("/shortcuts/useShortcutBindings.ts"))
+-            return 'export const useShortcutCommandLabel=()=>"";';
++            return 'export const useShortcutCommandLabel=()=>""; export const useEffectiveShortcutBindings=()=>({});';
+           if (id.endsWith("/store/StoreProvider.tsx"))
+-            return 'export const useZCodeStore=(select)=>select({interfaceMode:"coding",setInterfaceMode:()=>{},isRestoringOAuthSession:false});';
++            return 'import {createContext} from "react"; export const StoreContext=createContext(null); export const StoreProvider=({children})=>children; export const useZCodeStore=(select)=>select({interfaceMode:"coding",setInterfaceMode:()=>{},isRestoringOAuthSession:false}); export const useZCodeStoreWithDefault=(_select,fallback)=>fallback;';
+           if (id.endsWith("/WorkspaceWebRemoteControlTrigger.tsx"))
+             return "export const WorkspaceWebRemoteControlTrigger=()=>null;";
+           if (id.endsWith("/WorkspaceSidebarFooterUsageSummary.tsx"))
+             return 'import React from "react"; export const useWorkspaceSidebarFooterUsageSummaryState=()=>({}); export const WorkspaceSidebarFooterPlanBadge=()=>React.createElement("span",{className:"rounded-full border border-border bg-surface px-1 py-px text-ui-xs text-foreground-subtle"},"Pro"); export const WorkspaceSidebarFooterUsageSummaryContent=()=>null;';
+         },
+       },
+       react(),
+       tailwindcss(),
+       {
+         name: "footer-page",
+@@ -51,54 +55,286 @@ before(async () => {
+           });
+         },
+       },
+     ],
+     resolve: { alias: { "@": `${root}packages/ui/src` } },
+     optimizeDeps: { entries: [entry.slice(1)] },
+     server: { host: "127.0.0.1", port: 0 },
+   });
+   await server.listen();
+   origin = server.resolvedUrls.local[0];
+-  browser = await chromium.launch({ channel: "chrome" });
++  browser = await chromium.launch(
++    process.env.CHROME_EXECUTABLE_PATH
++      ? { executablePath: process.env.CHROME_EXECUTABLE_PATH }
++      : { channel: "chrome" },
++  );
+ });
+ after(async () => {
+   await browser?.close();
+   await server?.close();
+ });
+ 
+ async function open(params = {}, clipboard = "ok", width = 960) {
+   const page = await browser.newPage({ viewport: { width, height: 680 } });
++  page.setDefaultTimeout(10_000);
+   await page.addInitScript((mode) => {
+     window.copiedValues = [];
+     Object.defineProperty(navigator, "clipboard", {
+       configurable: true,
+       value:
+         mode === "missing"
+           ? undefined
+           : {
+               writeText: async (value) => {
+                 if (mode === "reject") throw new Error("denied");
+                 window.copiedValues.push(value);
+               },
+             },
+     });
+   }, clipboard);
+   await page.goto(`${origin}fixture?${new URLSearchParams(params)}`);
+   const trigger = page.getByRole("button", {
+-    name: params.guest === "1" ? "连接使用" : "Alex",
++    name: params.guest === "1" ? "连接使用" : (params.name ?? "Alex").trim(),
+     exact: true,
+   });
+   await trigger.waitFor();
+   assert.equal(await trigger.getByText("Pro", { exact: true }).count(), 0);
+   await trigger.click();
+   return page;
+ }
++
++for (const theme of ["light", "dark"])
++  for (const width of [960, 390])
++    test(`长名称不撑宽、账户焦点和动作保留 ${theme} width=${width}`, async () => {
++      const name = "Alexandra ".repeat(24);
++      const page = await open({ theme, name, mobile: width === 390 ? "1" : "0" }, "ok", width);
++      try {
++        const trigger = page.getByRole("button", { name: name.trim(), exact: true });
++        assert.equal(await page.getByTestId("profile-menu-name").innerText(), name.trim());
++        assert.ok(
++          await page
++            .getByTestId("profile-menu-name")
++            .evaluate((el) => el.scrollWidth > el.clientWidth),
++        );
++        const menuBounds = await page.getByRole("menu").boundingBox();
++        assert.ok(menuBounds.x >= 0 && menuBounds.x + menuBounds.width <= width);
++        assert.equal(
++          await page.getByRole("menuitem", { name: "界面语言", exact: true }).count(),
++          1,
++        );
++        assert.equal(
++          await page.getByRole("menuitem", { name: "界面主题", exact: true }).count(),
++          1,
++        );
++        assert.equal(
++          await page.getByRole("menuitem", { name: "界面模式", exact: true }).count(),
++          1,
++        );
++        assert.equal(
++          await page.getByRole("menuitem", { name: "断开连接", exact: true }).count(),
++          1,
++        );
++        await page.keyboard.press("Escape");
++        assert.ok(await trigger.evaluate((el) => el === document.activeElement));
++        const geometry = await trigger.evaluate((el) => ({
++          focused: el === document.activeElement,
++          focusVisible: el.matches(":focus-visible"),
++          borderWidth: getComputedStyle(el).borderTopWidth,
++          borderColor: getComputedStyle(el).borderTopColor,
++          expectedBorderColor: getComputedStyle(document.documentElement)
++            .getPropertyValue("--color-input-border-focused")
++            .trim(),
++          height: el.getBoundingClientRect().height,
++          fits:
++            document.documentElement.scrollWidth <= innerWidth &&
++            el.getBoundingClientRect().right <= innerWidth,
++        }));
++        assert.ok(geometry.focused && geometry.focusVisible);
++        assert.equal(geometry.borderWidth, "1px");
++        assert.notEqual(geometry.borderColor, "rgba(0, 0, 0, 0)");
++        assert.ok(geometry.fits);
++        if (width === 390) assert.ok(geometry.height >= 44);
++        await page.keyboard.press("Enter");
++        await page.getByRole("menu").waitFor();
++        await page.getByRole("menuitem", { name: "断开连接", exact: true }).click();
++        await page.getByRole("menu").waitFor({ state: "hidden" });
++        assert.equal(await page.getByTestId("fixture-action").innerText(), "logout");
++        await page.getByRole("button", { name: "设置", exact: true }).click();
++        assert.equal(await page.getByTestId("fixture-action").innerText(), "settings");
++        await page.screenshot({ path: `${artifacts}/account-long-${theme}-${width}.png` });
++      } finally {
++        await page.close();
++      }
++    });
++
++for (const theme of ["light", "dark"])
++  for (const width of [960, 390])
++    test(`真实项目任务行 compact 与触控、长标题和原动作 ${theme} width=${width}`, async () => {
++      const page = await open(
++        { theme, surface: "rows", mobile: width === 390 ? "1" : "0" },
++        "ok",
++        width,
++      );
++      try {
++        await page.keyboard.press("Escape");
++        const task = page.getByTestId("task-item-fixture-task");
++        await task.waitFor();
++        const geometry = await page.evaluate(() => {
++          const project = document.querySelector('[data-testid="virtual-project-row"]');
++          const toggle = document.querySelector('[data-testid="virtual-project-toggle"]');
++          const task = document.querySelector('[data-testid="task-item-fixture-task"]');
++          const timeline = document.querySelector('[data-testid="task-item-timeline-task"]');
++          const workflow = document.querySelector('[data-testid="task-item-workflow-task"]');
++          const title = task.querySelector('[data-task-title-copy="original"]');
++          return {
++            projectHeight: project.getBoundingClientRect().height,
++            toggleHeight: toggle.getBoundingClientRect().height,
++            taskHeight: task.getBoundingClientRect().height,
++            timelineHeight: timeline.getBoundingClientRect().height,
++            workflowHeight: workflow.getBoundingClientRect().height,
++            actionIconSize: parseFloat(
++              getComputedStyle(project.querySelector('[data-testid="virtual-project-menu"] svg'))
++                .width,
++            ),
++            titleSize: parseFloat(getComputedStyle(title).fontSize),
++            titleOverflows: title.scrollWidth > title.parentElement.parentElement.clientWidth,
++            fits: document.documentElement.scrollWidth <= innerWidth,
++            taskRight: task.getBoundingClientRect().right,
++          };
++        });
++        assert.ok(geometry.fits && geometry.taskRight <= width);
++        assert.ok(geometry.titleOverflows);
++        assert.equal(geometry.actionIconSize, 16);
++        if (width === 960) {
++          assert.equal(geometry.projectHeight, 26);
++          assert.equal(geometry.toggleHeight, 26);
++          assert.equal(geometry.taskHeight, 26);
++          assert.equal(geometry.titleSize, 13);
++          assert.ok(geometry.timelineHeight > 26 && geometry.workflowHeight > 26);
++        } else {
++          assert.ok(geometry.projectHeight >= 44 && geometry.toggleHeight >= 44);
++          assert.ok(geometry.taskHeight >= 44);
++        }
++        await task.focus();
++        assert.ok(await task.evaluate((el) => el.matches(":focus-visible")));
++        await page.keyboard.press("Enter");
++        assert.equal(await page.getByTestId("fixture-action").innerText(), "select:fixture-task");
++        await task.hover();
++        await page.getByTestId("task-files-fixture-task").click();
++        assert.equal(await page.getByTestId("fixture-action").innerText(), "task:files");
++        await task.getByRole("button", { name: "取消置顶任务", exact: true }).click();
++        assert.equal(
++          await page.getByTestId("fixture-action").innerText(),
++          "pin:fixture-task:false",
++        );
++        await page.getByTestId("task-archive-fixture-task").click();
++        assert.equal(await page.getByTestId("fixture-action").innerText(), "archive:fixture-task");
++        await page.getByTestId("virtual-project-toggle").focus();
++        await page.keyboard.press("Enter");
++        assert.equal(
++          await page.getByTestId("virtual-project-toggle").getAttribute("aria-expanded"),
++          "true",
++        );
++        await page.getByTestId("virtual-project-create-task").click();
++        assert.equal(await page.getByTestId("fixture-action").innerText(), "project:create");
++        await page.getByTestId("virtual-project-files").click();
++        assert.equal(await page.getByTestId("fixture-action").innerText(), "project:files");
++        await page.getByTestId("virtual-project-menu").click();
++        await page.getByTestId("virtual-project-edit").click();
++        await page.getByRole("menu").waitFor({ state: "hidden" });
++        assert.equal(await page.getByTestId("fixture-action").innerText(), "project:edit");
++        await page.mouse.move(0, 0);
++        const waiting = page.getByTestId("task-item-attention-task").locator('[data-slot="badge"]');
++        const colors = await waiting.evaluate((el) => {
++          const probe = document.createElement("span");
++          probe.className =
++            "bg-interaction-confirmation-surface text-interaction-confirmation-foreground";
++          el.parentElement.appendChild(probe);
++          const result = {
++            background: getComputedStyle(el).backgroundColor,
++            foreground: getComputedStyle(el).color,
++            expectedBackground: getComputedStyle(probe).backgroundColor,
++            expectedForeground: getComputedStyle(probe).color,
++          };
++          probe.remove();
++          return result;
++        });
++        assert.equal(colors.background, colors.expectedBackground);
++        assert.equal(colors.foreground, colors.expectedForeground);
++        await page.screenshot({ path: `${artifacts}/rows-${theme}-${width}.png` });
++      } finally {
++        await page.close();
++      }
++    });
++
++for (const width of [960, 390])
++  test(`原搜索 cmdk 查询、禁用和菜单返回不改草稿 width=${width}`, async () => {
++    const page = await open(
++      { surface: "search", locale: "en-US", mobile: width === 390 ? "1" : "0" },
++      "ok",
++      width,
++    );
++    try {
++      await page.keyboard.press("Escape");
++      await page.getByRole("button", { name: "Open search", exact: true }).click();
++      const input = page.locator("[cmdk-input]");
++      await input.waitFor();
++      assert.ok(await input.evaluate((el) => el === document.activeElement));
++      await input.fill(">preferences");
++      const result = page.locator("[cmdk-item]").first();
++      await result.waitFor();
++      await page.getByRole("dialog").screenshot({
++        path: `${artifacts}/search-open-${width}.png`,
++        animations: "disabled",
++      });
++      const geometry = await result.evaluate((el) => ({
++        height: el.getBoundingClientRect().height,
++        fontSize: parseFloat(getComputedStyle(el).fontSize),
++        headingSize: parseFloat(
++          getComputedStyle(el.closest("[cmdk-group]").querySelector("[cmdk-group-heading]"))
++            .fontSize,
++        ),
++        iconSize: parseFloat(getComputedStyle(el.querySelector("svg")).width),
++        fits: el.closest('[role="dialog"]').getBoundingClientRect().right <= innerWidth,
++      }));
++      assert.equal(geometry.fontSize, width === 960 ? 13 : 14);
++      assert.equal(geometry.headingSize, 12);
++      assert.equal(geometry.iconSize, 16);
++      assert.ok(geometry.fits);
++      if (width === 960) assert.equal(geometry.height, 26);
++      else assert.ok(geometry.height >= 44);
++      await page.keyboard.press("ArrowDown");
++      await page.keyboard.press("Enter");
++      await input.waitFor({ state: "hidden" });
++      assert.equal(await page.getByTestId("fixture-action").innerText(), "search:settings");
++      assert.equal(
++        await page.getByRole("textbox", { name: "Unsent draft", exact: true }).inputValue(),
++        "unsent draft",
++      );
++      await page.getByRole("button", { name: "Open search", exact: true }).click();
++      await input.waitFor();
++      assert.equal(await page.getByRole("button", { name: />\s*preferences/ }).count(), 1);
++      await input.fill(">logout");
++      assert.equal(await page.locator('[cmdk-item][data-disabled="true"]').count(), 1);
++      await page.keyboard.press("Enter");
++      assert.ok(await input.isVisible());
++      await page.keyboard.press("Escape");
++      assert.equal(await page.getByTestId("fixture-action").innerText(), "search:settings");
++      assert.equal(
++        await page.getByRole("textbox", { name: "Unsent draft", exact: true }).inputValue(),
++        "unsent draft",
++      );
++      await page.screenshot({ path: `${artifacts}/search-${width}.png` });
++    } finally {
++      await page.close();
++    }
++  });
+ for (const theme of ["light", "dark"])
+   for (const mobile of ["0", "1"]) {
+     test(`展示、复制与主题 ${theme} mobile=${mobile}`, async () => {
+       const page = await open({ theme, mobile }, "ok", mobile === "1" ? 390 : 960);
+       try {
+         const item = page.getByTestId("copy-user-id");
+         await item.waitFor();
+         assert.equal(
+           await page.getByRole("menuitem", { name: "界面缩放", exact: true }).count(),
+           mobile === "1" ? 0 : 1,
