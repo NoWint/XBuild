@@ -1,0 +1,175 @@
+// agent 相关 desktop actions：rpc 白名单透传、审批 ledger、会话列表、init 快照。
+// 契约：docs/protocols/desktop-actions.md 与 docs/protocols/core-protocol.md。
+import os from "node:os";
+import { randomUUID } from "node:crypto";
+
+// renderer 可透传的 core 方法白名单（docs/protocols/core-protocol.md M1 节）。
+const ALLOWED_CORE_METHODS = new Set([
+  "thread/start",
+  "thread/resume",
+  "thread/read",
+  "thread/list",
+  "thread/name/set",
+  "thread/archive",
+  "thread/unarchive",
+  "thread/delete",
+  "turn/start",
+  "turn/steer",
+  "turn/interrupt",
+  "thread/turns/list",
+  "thread/items/list",
+  "model/list",
+  "account/read",
+  "account/rateLimits/read",
+  "account/usage/read",
+  "configRequirements/read",
+]);
+
+// host 侧审批 ledger（等价 OCD approval-transport.cjs 的 M1 子集）：
+// 注册 core 的服务端→客户端请求，广播为 kind:"request" 事件，并在应答后移除。
+function createApprovalLedger({ broadcast }) {
+  const pending = new Map();
+  let revision = 0;
+  const connectionId = randomUUID();
+  const CONNECTION_EPOCH = 1;
+  const snapshot = () => ({
+    connectionId,
+    connectionEpoch: CONNECTION_EPOCH,
+    pending: [...pending.values()].map((entry) => ({
+      id: entry.request.id,
+      method: entry.request.method,
+      params: entry.request.params,
+      bridgeApproval: entry.identity,
+      approvalRevision: entry.approvalRevision,
+    })),
+  });
+  return {
+    CONNECTION_EPOCH,
+    snapshot,
+    register(message) {
+      const identity = { connectionId, instanceId: randomUUID() };
+      const entry = {
+        request: message,
+        identity,
+        approvalRevision: ++revision,
+      };
+      pending.set(message.id, entry);
+      broadcast({ ...message, kind: "request", bridgeApproval: identity, approvalConnectionEpoch: CONNECTION_EPOCH, approvalRevision: entry.approvalRevision, approvalSnapshot: snapshot() });
+    },
+    /** renderer 的 respond 应答：返回要发给 core 的 entry；不存在返回 null */
+    take(frame) {
+      const entry = pending.get(frame.id);
+      if (!entry) return null;
+      pending.delete(frame.id);
+      return entry;
+    },
+  };
+}
+
+export function createAgentHandlers({ coreManager, settings, broadcast = () => {}, log = () => {} }) {
+  const ledger = createApprovalLedger({ broadcast });
+
+  const coreRequest = (method, params, timeoutMs = 120000) => coreManager.request(method, params, timeoutMs);
+
+  const threadRow = (thread, { added = false } = {}) => ({
+    id: thread.id,
+    name: typeof thread.name === "string" && thread.name !== "" ? thread.name : null,
+    preview: typeof thread.preview === "string" ? thread.preview.slice(0, 300) : "",
+    cwd: typeof thread.cwd === "string" ? thread.cwd : "",
+    updatedAt: Number(thread.updatedAt) || null,
+    createdAt: Number(thread.createdAt) || null,
+    cliVersion: null,
+    importedFrom: null,
+    added,
+  });
+
+  const handlers = {
+    async rpc(p) {
+      if (typeof p?.method !== "string" || !ALLOWED_CORE_METHODS.has(p.method)) {
+        throw Object.assign(new Error("Unsupported operation."), { code: "UNSUPPORTED_METHOD" });
+      }
+      return coreRequest(p.method, p.params ?? {});
+    },
+
+    async interrupt(p) {
+      return coreRequest("turn/interrupt", { threadId: p.threadId, turnId: p.turnId });
+    },
+
+    async steer(p) {
+      return coreRequest("turn/steer", { threadId: p.threadId, input: p.input ?? p.message ?? p.text ?? "" });
+    },
+
+    async respond(p) {
+      const entry = ledger.take(p);
+      if (!entry) {
+        throw Object.assign(new Error("This request is no longer waiting."), { code: "INVALID_RESPONSE" });
+      }
+      // renderer 决策（accept/decline/cancel/acceptForSession）原样透传给 pi-core 审批门
+      coreManager.respondToServerRequest(entry.request.id, { decision: p.decision ?? "decline" });
+      return { ok: true };
+    },
+
+    async "resume-sessions"(p) {
+      const params = { limit: 50, sortKey: "updated_at" };
+      if (typeof p?.cursor === "string" && p.cursor) params.cursor = p.cursor;
+      if (typeof p?.searchTerm === "string" && p.searchTerm.trim()) params.searchTerm = p.searchTerm.trim().slice(0, 200);
+      if (typeof p?.cwd === "string" && p.cwd) params.cwd = p.cwd;
+      const result = await coreRequest("thread/list", params, 30000);
+      const data = (Array.isArray(result?.data) ? result.data : []).filter((thread) => thread && typeof thread.id === "string" && !thread.archived).map((thread) => threadRow(thread));
+      return { data, nextCursor: typeof result?.nextCursor === "string" ? result.nextCursor : null };
+    },
+
+    async "session-rail-meta"() {
+      // M1：桌面侧会话元数据（置顶/分组等）为空形状；Task 9 按 renderer 实际读取回填。
+      return {};
+    },
+
+    async init() {
+      let connected = false;
+      let models = [];
+      let error = null;
+      let account = null;
+      try {
+        const modelsResult = await coreRequest("model/list", {}, 15000);
+        models = modelsResult?.models ?? [];
+        account = await coreRequest("account/read", {}, 15000).catch(() => null);
+        connected = true;
+      } catch (err) {
+        error = err.message;
+        log(`[init] core unavailable: ${error}`);
+      }
+      const settingsData = await settings.read();
+      return {
+        connected,
+        core: { id: "pi", engine: "pi", name: "Pi", kind: "pi" },
+        host: { home: os.homedir(), platform: process.platform, osVersion: os.release(), arch: process.arch },
+        account,
+        config: settingsData,
+        models,
+        approvalSnapshot: ledger.snapshot(),
+        sessionOperations: [],
+        auth: {},
+        threadUsage: {},
+        fullScreen: false,
+        zoomFactor: 1,
+        windowLayout: null,
+        connectionNotices: [],
+        ...(error ? { error } : {}),
+      };
+    },
+
+    async reconnect() {
+      // M1：单 core；重连 = 重启 core（初始化失败恢复路径）
+      coreManager.restart();
+      return { ok: true };
+    },
+  };
+
+  return {
+    handlers,
+    /** core 的服务端→客户端请求（审批）入口 */
+    onCoreServerRequest(message) {
+      ledger.register(message);
+    },
+  };
+}

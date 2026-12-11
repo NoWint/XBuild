@@ -26,7 +26,7 @@ export function createApprovalGate({ sendServerRequest }) {
     });
 
   return {
-    /** host 回来的审批应答帧：{id, result:{decision}} */
+    /** host 回来的审批应答帧：{id, result:{decision}}，decision ∈ accept|decline|cancel|acceptForSession（renderer 语义） */
     resolveApproval(frame) {
       const resolve = pending.get(frame.id);
       if (!resolve) {
@@ -34,7 +34,9 @@ export function createApprovalGate({ sendServerRequest }) {
         return false;
       }
       pending.delete(frame.id);
-      resolve(frame.result ?? { decision: "deny" });
+      const raw = frame.result ?? {};
+      const decision = raw.decision === "accept" || raw.decision === "acceptForSession" ? "allow" : "deny";
+      resolve({ decision, cancelled: raw.decision === "cancel" });
       return true;
     },
     /** AgentSession.agent.beforeToolCall 钩子实现 */

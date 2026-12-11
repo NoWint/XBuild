@@ -318,13 +318,22 @@ export async function createPiRuntime({ dataRoot, settings, notify, log = () => 
       return { thread: threadResponse(record) };
     },
 
-    async "thread/list"() {
-      const list = Object.values(meta).map((record) => ({
-        ...threadResponse(record),
-        lastPromptAt: record.lastPromptAt ?? null,
-        sessionFile: record.sessionFile ?? null,
-      }));
-      return { threads: list };
+    async "thread/list"(params = {}) {
+      // 形状对齐 renderer：resume-sessions 期望 {data:[{id,name,preview,cwd,updatedAt,createdAt,...}], nextCursor}
+      const limit = Number.isInteger(params.limit) && params.limit > 0 ? params.limit : 50;
+      const list = Object.values(meta)
+        .map((record) => ({
+          id: record.id,
+          name: record.name ?? null,
+          preview: record.preview ?? null,
+          cwd: record.cwd ?? "",
+          updatedAt: record.lastPromptAt ?? record.updatedAt ?? null,
+          createdAt: record.createdAt ?? null,
+          archived: record.archived ?? false,
+        }))
+        .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+        .slice(0, limit);
+      return { data: list, nextCursor: null };
     },
 
     async "thread/read"(params = {}) {

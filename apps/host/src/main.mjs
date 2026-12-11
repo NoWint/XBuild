@@ -15,9 +15,22 @@ const dataRoot = process.env.XBUILD_DATA ?? `${process.env.HOME}/Library/Applica
 const log = (message) => process.stderr.write(`${message}\n`);
 
 const hub = createBroadcastHub();
+// core 事件 → renderer 事件形状：协议通知用 kind:"notification"（与 OCD 桥一致），其余原样。
+const coreBroadcast = (event) => {
+  if (event?.type === "core-event") hub.broadcast({ kind: "notification", method: event.method, params: event.params });
+  else hub.broadcast(event);
+};
+
 const settings = createSettingsStore(dataRoot);
-const coreManager = await startCoreManager({ dataRoot, settings, broadcast: (event) => hub.broadcast(event) });
-const handlers = await registerHandlers({ settings, coreManager, broadcast: (event) => hub.broadcast(event) });
+let coreServerRequestSink = null;
+const coreManager = await startCoreManager({
+  dataRoot,
+  settings,
+  broadcast: coreBroadcast,
+  log,
+  onServerRequest: (message) => coreServerRequestSink?.(message),
+});
+const handlers = await registerHandlers({ settings, coreManager, broadcast: (event) => hub.broadcast(event), setCoreServerRequestSink: (fn) => (coreServerRequestSink = fn) });
 const dispatcher = createDispatcher({ handlers, log });
 
 // dispatcher 返回 {ok,result|error} 信封；WS 层需要的是 result 或抛错。

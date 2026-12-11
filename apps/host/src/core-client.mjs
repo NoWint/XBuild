@@ -89,6 +89,11 @@ export function startCoreClient({ command, args, env = {}, onServerRequest, broa
       child.stdin.write(JSON.stringify({ method, params: params ?? {} }) + "\n");
     },
     start,
+    // 服务端→客户端请求（审批）的应答帧：{id, result}
+    respondToServerRequest(id, result) {
+      if (disposed) return;
+      child.stdin.write(JSON.stringify({ id, result }) + "\n");
+    },
     stop() {
       disposed = true;
       rejectPending(Object.assign(new Error("core stopped"), { code: "CORE_STOPPED" }));

@@ -6,7 +6,7 @@ const MAX_BACKOFF_MS = 30000;
 
 const PI_CORE_ENTRY = fileURLToPath(new URL("../../pi-core/src/server.mjs", import.meta.url));
 
-export function startCoreManager({ dataRoot, settings, broadcast, log = () => {} }) {
+export function startCoreManager({ dataRoot, settings, broadcast, log = () => {}, onServerRequest }) {
   let client = null;
   let generation = 0;
   let stopped = false;
@@ -20,6 +20,7 @@ export function startCoreManager({ dataRoot, settings, broadcast, log = () => {}
       env: { XBUILD_DATA: dataRoot, XBUILD_SETTINGS: JSON.stringify(settings.readSync() ?? {}) },
       broadcast,
       log,
+      onServerRequest,
     });
     client = next;
     // ready = 握手（initialize/initialized）完成；随后的健康检查失败会触发重启，
@@ -70,6 +71,16 @@ export function startCoreManager({ dataRoot, settings, broadcast, log = () => {}
     },
     notify(method, params) {
       client?.notify(method, params);
+    },
+    /** 服务端→客户端请求（审批）的应答帧 */
+    respondToServerRequest(id, result) {
+      client?.respondToServerRequest(id, result);
+    },
+    /** 重启 core（provider 配置变更后用）；不影响其他桌面服务。 */
+    restart() {
+      if (stopped) return;
+      client?.stop();
+      spawnCore(0);
     },
     stop() {
       stopped = true;
