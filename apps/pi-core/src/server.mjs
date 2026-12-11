@@ -1,14 +1,31 @@
-// pi-core：对外说 Codex app-server 协议子集（docs/protocols/core-protocol.md），对内驱动 Pi SDK（Task 8 接入）。
+// pi-core：对外说 Codex app-server 协议子集（docs/protocols/core-protocol.md），对内驱动 Pi SDK。
 // stdout 只出协议帧；日志一律 stderr。
 import { createFrameReader } from "./records.mjs";
+import { createPiRuntime } from "./pi-adapter.mjs";
+import { readInjectedSettings } from "./settings.mjs";
 
 const VERSION = "4.0.0";
 const SERVER_INFO = { model: null, models: [], approvalPolicy: "on-request", version: VERSION };
+const log = (message) => process.stderr.write(`[pi-core] ${message}\n`);
 
-const send = (frame) => process.stdout.write(JSON.stringify(frame) + "\n");
+const dataRoot = process.env.XBUILD_DATA ?? `${process.env.HOME}/Library/Application Support/XBuild`;
+const settings = readInjectedSettings();
+
+let runtime = null;
+try {
+  runtime = await createPiRuntime({ dataRoot, settings, notify: (frame) => send(frame), log });
+  SERVER_INFO.model = runtime.providerModel;
+  log(`runtime ready (provider configured: ${runtime.providerConfigured})`);
+} catch (error) {
+  log(`runtime init failed: ${error.message}`);
+  // 保持进程可用：协议仍能应答 health / initialize，业务方法返回 CORE 初始化错误。
+}
+
+function send(frame) {
+  process.stdout.write(JSON.stringify(frame) + "\n");
+}
 const respond = (id, result) => send({ id, result });
 const respondError = (id, code, message) => send({ id, error: { code, message } });
-const log = (message) => process.stderr.write(`[pi-core] ${message}\n`);
 
 let initialized = false;
 
@@ -18,6 +35,9 @@ createFrameReader(process.stdin, (frame, error) => {
     return;
   }
   if (!frame || typeof frame !== "object") return;
+
+  // 服务端→客户端请求（审批应答）先于普通请求处理
+  if (frame.id !== undefined && frame.method === undefined && runtime?.resolveApproval(frame)) return;
 
   // 客户端→服务端请求
   if (frame.method !== undefined && frame.id !== undefined) {
@@ -31,14 +51,30 @@ createFrameReader(process.stdin, (frame, error) => {
         return respond(frame.id, SERVER_INFO);
       case "health":
         return respond(frame.id, { ok: true, version: VERSION });
-      default:
-        return respondError(frame.id, "NOT_IMPLEMENTED", frame.method);
+      default: {
+        if (!runtime) {
+          return respondError(frame.id, "CORE_INIT_FAILED", "pi runtime failed to initialize; see host logs");
+        }
+        const handler = runtime[frame.method];
+        if (typeof handler !== "function") {
+          return respondError(frame.id, "NOT_IMPLEMENTED", frame.method);
+        }
+        return Promise.resolve()
+          .then(() => handler.call(runtime, frame.params ?? {}))
+          .then((result) => respond(frame.id, result))
+          .catch((err) => respondError(frame.id, err?.code ?? "INTERNAL", String(err?.message ?? err)));
+      }
     }
   }
 
   // 通知
   if (frame.method === "initialized") {
     initialized = true;
+    return;
+  }
+  if (frame.method === "settings-updated") {
+    // host 在 provider 保存后重启 core；这里只记录。
+    log("settings-updated notification (host will restart core)");
     return;
   }
   log(`unknown notification: ${String(frame.method)}`);

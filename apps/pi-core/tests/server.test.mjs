@@ -44,7 +44,8 @@ test("handshake then health then unknown method error", async () => {
 
     send({ id: 3, method: "thread/start", params: {} });
     const miss = await next();
-    assert.deepEqual(miss, { id: 3, error: { code: "NOT_IMPLEMENTED", message: "thread/start" } });
+    // 无 provider 配置时 thread/start 显式失败（docs/protocols/core-protocol.md 错误语义）
+    assert.equal(miss.error.code, "PROVIDER_NOT_CONFIGURED");
   } finally {
     child.kill();
   }
