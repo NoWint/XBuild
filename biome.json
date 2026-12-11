@@ -8,7 +8,9 @@
       "!**/node_modules/**",
       "!apps/desktop/src/**",
       "!apps/desktop/third-party/**",
-      "!**/public/**"
+      "!**/public/**",
+      "!docs/**",
+      "!README.md"
     ]
   },
   "formatter": {
@@ -25,7 +27,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": false,
+      "preset": "none",
       "suspicious": {
         "noDoubleEquals": "warn"
       }
