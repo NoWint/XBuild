@@ -166,3 +166,25 @@ Now genuinely open:
 - Installing community plugins that target the pinned 0.2.2-rc.3 line was not demonstrated end-to-end to `running`, because no such plugin is present on this machine. Import → prepare → trust → activate still needs a compatible corpus.
 - Packaged (non-dev) builds still lack staged distribution assets; only the dev distribution path is proven.
 - `configure` has no UI form; native UI plugin mounting remains unimplemented.
+
+## Continuation 2026-11-20 (session 3): server-side UI hosting proven with a real plugin
+
+Done:
+
+- **Renderer seed ABI completed.** `packages/ui` gained the pinned official client runtime packages the web shell seeds as static modules (`dsh-client-store` / `dsh-client-ui-slots` / `dsh-client-ui-primitives` / `dsh-client-ui-dockkit`, all exactly 0.2.2-rc.3, plus `simple-icons@16.31.0` which primitives requires without declaring). `native-client.ts` now seeds the same module table as the official shell's `qJ()`. Without these, any UI plugin that requires a seed word dies at materialization with "missed the module table".
+- **Real UI plugin fixture** (`dsh-runtime/tests/fixtures/dsh-ui-probe/`): a genuine DSH plugin on the pinned line — host half + classic client bundle (`window.__ModuleLoader__.load`) registering a root-slot entry rendering a marker component via `ctx.slots.inject('root', ...)`.
+- **Server-side UI hosting regression** (`bootstrap/tests/dsh-ui-hosting.test.ts`): through the real launcher and protocol server — prepare(file source) → grant with `nativeUi: true` → set-enabled (real child-process Cordis boot) → attach → clientGraph contains the fixture AND the official renderer rows with valid bundle URLs → both bundles fetched through the attachment lease as original bytes (`XBUILD_DSH_UI_OK`, `ctx.slots.inject(` intact) → unknown plugin resource 404.
+- Fixed two real bugs while writing the regression: stream bodies arrive as `streamId` + chunk events (not `bodyBase64`), and the end-event await must be registered when the result frame lands, not when the first chunk is seen — otherwise the await returns empty.
+
+Executed verification (combined tree with the other agent's in-flight build fixes):
+
+- bootstrap DSH suites incl. new hosting test: **28/28**; dsh-runtime: **63/63**; engineering dshRuntimeAssets: **6/6**.
+- Root `pnpm typecheck`: **0 errors** (after rebuilding composite dists stale from the other agent's bare-tsc release builds — TS6305 cascade converges over repeated `-b` runs; 1517 → 913 → 28 → 0).
+- `pnpm lint`: 0 errors (100 pre-existing warnings). `architecture:check --changed`: 0 new. Renderer `vite build --mode production`: ✓ built with the full seed set.
+- One environmental event: the disk filled mid-run (ENOSPC, /System/Volumes at 99%) causing phantom test failures; reclaimed 1.7 GB of stale `/tmp` staging and re-ran everything green. Reclaim step is recorded here because it deleted only `/tmp/dsh-stage-verify` (old staging probe), no repo or user data.
+
+Still not done (unchanged from session 2, plus one new precise gap):
+
+- **No rendered pixels.** The vendor shell (open-claude-desktop) does not import `@zcode/ui`, its `desktop:call rpc` allowlist lacks `plugins/dsh/dispatch`, and it has no DSH panel — so the native surface is currently unreachable in the running desktop. Wiring it is a vendor-shell decision (allowlist entry + panel page + surface mount); until then "UI 插件正常显示" remains unclaimed.
+- Community corpus still targets older DSH lines (rejections verified in session 2); the fixture above is authored against the pinned line, not a community sample.
+- `configure` UI form, native hot-reload paths (`loader.patch-context`), packaged-build verification: open.
