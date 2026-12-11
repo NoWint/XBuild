@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-ssr/
+target/
+src-tauri/target/
+*.tsbuildinfo
+
+# macOS
+.DS_Store
+
+# Local env & secrets
+.env
+.env.local
+.env.*.local
+
+# Logs & runtime artifacts
+*.log
+.e2e-artifacts/
+.zcode-runtime/
+.superpowers/brainstorm/
+
+# Editors
+.vscode/*
+!.vscode/extensions.json
+.idea/
