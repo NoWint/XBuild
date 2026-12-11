@@ -1,0 +1,12 @@
+/* Original prior-snapshot utilities for modules still awaiting migration; generated, not current-version parity. */
+@layer utilities{
+.-right-5{right:calc(var(--spacing) * -5)}
+.left-2\.5{left:calc(var(--spacing) * 2.5)}
+.mr-3{margin-right:calc(var(--spacing) * 3)}
+.rounded-r-lg{border-top-right-radius:var(--radius-lg);border-bottom-right-radius:var(--radius-lg)}
+.pr-0{padding-right:0}
+.pr-\[calc\(\(var\(--cds-h-control\)-var\(--cds-h-control-nested\)\)\/2\)\]{padding-right:calc((var(--cds-h-control) - var(--cds-h-control-nested)) / 2)}
+.after\:border-alpha-1:after{content:var(--tw-content);border-color:var(--cds-alpha-1)}
+.has-\[\[data-cds-end-slot\]_\[data-cds\=Button\]\:not\(\[data-cds-ghost\]\)\]\:pr-\[calc\(\(var\(--cds-h-control\)-var\(--cds-h-control-nested\)\)\/2\)\]:has(:is([data-cds-end-slot] [data-cds=Button]:not([data-cds-ghost]))){padding-right:calc((var(--cds-h-control) - var(--cds-h-control-nested)) / 2)}
+.\[\&\+li\]\:border-t-0+li{border-top-style:var(--tw-border-style);border-top-width:0}
+}

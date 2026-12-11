@@ -1,0 +1,11 @@
+{
+  "version": "2.31226.0",
+  "source": "reference/installed-2.31226.0-20261012/ion-dist/assets/v1/c6a992d55-C0zTICcS.css",
+  "sha256": "38ee446850bd04b472308fb464135f298c3a1a3f55f4da00d9129845b222f303",
+  "outputSha256": "a0695c776b4d5ed184c9233cbc04354625aa71b0a247af4bf4b5890f482144a0",
+  "transform": "Original rules inside Chat/Cowork CSS scope; preserve html headroom predicates outside scope with surface-restricted targets; omit globally provided font faces; relative asset URLs",
+  "headroomSelectors": [
+    "html:not([data-prerender-headroom-arm]) .md\\:\\[\\@media\\(min-height\\:900px\\)\\]\\:\\[html\\:not\\(\\[data-prerender-headroom-arm\\]\\)_\\&\\]\\:pt-\\[calc\\(var\\(--prerender-activation-viewport-height\\,100vh\\)\\*0\\.32\\+0\\.56875rem\\)\\]",
+    "html[data-prerender-headroom-arm=tall] .md\\:\\[html\\[data-prerender-headroom-arm\\=tall\\]_\\&\\]\\:pt-\\[calc\\(var\\(--prerender-activation-viewport-height\\,100vh\\)\\*0\\.32\\+0\\.56875rem\\)\\]"
+  ]
+}

@@ -26,6 +26,8 @@
 
 ### Task 1: 工作区脚手架与资产入库
 
+> **执行偏差记录（2026-12-11）**：本机 pnpm 版本管理器不稳定（多版本混跑、12.26.0 损坏），改用 **npm workspaces**（node 24.15.0 + npm 11.12.1 实测可用）。全局约束中的 `pnpm` 命令一律按 `npm run -w <pkg>` 对应替换。
+
 **Files:**
 - Create: `.npmrc`, `package.json`, `pnpm-workspace.yaml`, `biome.json`
 - Create: `apps/desktop/public/assets/v1/**`（vendored）、`apps/desktop/public/assets/legacy-utilities.css`、`apps/desktop/public/assets/current-chat/layout.css`、`apps/desktop/public/{images,third-party}`、`apps/desktop/public/{build-info.json,style-compatibility.json}`
@@ -68,60 +70,14 @@ app.asar 的 `dist/assets/v1`（pinned 快照 installed-2.42304.0-20261017 的 p
 
 - [ ] **Step 3: workspace 根配置**
 
-`.npmrc`:
-
-```
-registry=https://registry.npmmirror.com
-```
-
-`pnpm-workspace.yaml`:
-
-```yaml
-packages:
-  - apps/*
-```
-
-根 `package.json`:
-
-```json
-{
-  "name": "xbuild",
-  "private": true,
-  "version": "4.0.0",
-  "engines": { "node": ">=22.19.0" },
-  "packageManager": "pnpm@10.20.0",
-  "scripts": {
-    "dev": "pnpm --filter @xbuild/desktop dev",
-    "build": "pnpm -r build",
-    "check": "biome check . && pnpm -r --if-present test",
-    "fmt": "biome check --write ."
-  },
-  "devDependencies": {
-    "@biomejs/biome": "2.3.10"
-  }
-}
-```
-
-`biome.json`（OCD 代码是 .mjs/.jsx 双引号分号风格，保持宽容以避免对 38 万行复用代码的大改动）:
-
-```json
-{
-  "$schema": "https://biomejs.dev/schemas/2.3.10/schema.json",
-  "files": { "includes": ["**", "!**/dist/**", "!**/src-tauri/target/**", "!**/node_modules/**", "!apps/desktop/src/**"] },
-  "formatter": { "enabled": true, "indentStyle": "space", "lineWidth": 120 },
-  "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always" } },
-  "linter": { "enabled": true, "rules": { "recommended": false, "correctness": { "noUnusedVariables": "warn", "noCatchAssign": "error" } } }
-}
-```
-
-> `apps/desktop/src/**` 暂时排除出 biome（Task 2 移植的 38 万行复用代码不重排）；host/pi-core 全量受检。
+落地文件（npm workspaces 版，2026-12-11 偏差后）：`.npmrc`（npmmirror registry）、根 `package.json`（`workspaces: ["apps/*"]`，scripts: dev/build/check/fmt，devDep `@biomejs/biome ^2.3`）、`biome.json`（OCD 代码风格宽容，`apps/desktop/src/**`、`third-party/**`、`public/**` 排除出检查以避免对 38 万行复用代码重排；host/pi-core 全量受检）、`apps/desktop/public/verify-bundle.md`（资产来源记录）。
 
 - [ ] **Step 4: 安装并验证**
 
 ```bash
 source ~/.nvm/nvm.sh && nvm use 24.15.0
-pnpm install
-pnpm exec biome --version
+npm install
+npm exec biome -- --version
 ```
 
 Expected: 安装成功（仅 biome 一个依赖），biome 版本输出正常。

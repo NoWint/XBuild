@@ -1,0 +1,37 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.3.0/schema.json",
+  "files": {
+    "includes": [
+      "**",
+      "!**/dist/**",
+      "!**/src-tauri/target/**",
+      "!**/node_modules/**",
+      "!apps/desktop/src/**",
+      "!apps/desktop/third-party/**",
+      "!**/public/**"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always"
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": false,
+      "correctness": {
+        "noCatchAssign": "error"
+      },
+      "suspicious": {
+        "noDoubleEquals": "warn"
+      }
+    }
+  }
+}

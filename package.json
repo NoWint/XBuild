@@ -1,0 +1,20 @@
+{
+  "name": "xbuild",
+  "private": true,
+  "version": "4.0.0",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @xbuild/desktop",
+    "build": "npm run build --workspaces --if-present",
+    "check": "npm exec biome check . && npm test --workspaces --if-present",
+    "fmt": "npm exec biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.0"
+  }
+}

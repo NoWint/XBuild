@@ -1,0 +1,22 @@
+[
+  {
+    "path": "assets/v1/c25011d97-Dg-b7-mk.png",
+    "sha256": "788766e752c0f9b956bad98241ea02a6d793d23cad2b91bc0eafe1343b574826"
+  },
+  {
+    "path": "images/illustrations/session-progress.svg",
+    "sha256": "dccefcacf99ce05b7ce8e12ef2c7d7e41ff815dc085a54d53503b541c45c6038"
+  },
+  {
+    "path": "images/illustrations/session-progress-dark.svg",
+    "sha256": "ec5a66f3877704b8fe626979e84d3d1f75ed7ea0d5abf9c5407fc2e2c3378bc8"
+  },
+  {
+    "path": "images/illustrations/session-artifacts.svg",
+    "sha256": "ce8956d1e0552edb14d61d1b936f6d6eec0fd6f51fc54d16ee0c81a3b493a15f"
+  },
+  {
+    "path": "images/illustrations/session-artifacts-dark.svg",
+    "sha256": "895e3416e7568f8cb76cd2d58b89432e9c29e920ae10e67535b23da6d5fbff05"
+  }
+]
