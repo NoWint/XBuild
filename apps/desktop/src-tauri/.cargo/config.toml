@@ -1,0 +1,9 @@
+# 国内网络镜像（rsproxy）。crates.io 不可达时改回默认或换源。
+[source.crates-io]
+replace-with = "rsproxy-sparse"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"
+
+[net]
+git-fetch-with-cli = true
