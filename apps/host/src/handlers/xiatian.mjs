@@ -79,6 +79,7 @@ export function createXiatianHandlers({ dataRoot, saveProvider, settings, broadc
       const code = result?.code ?? "XIATIAN_REQUEST_FAILED";
       const message = code === "session_key_unavailable"
         ? "Xiatian AI could not issue a login credential. Activate an API key in Xiatian AI settings."
+        : code === "guest_unavailable" ? "XBuild-Default free access is temporarily unavailable. Refresh models to retry or choose another provider."
         : response.status === 200 && typeof result?.message === "string" && result.message
           ? result.message.slice(0, 300) : `Xiatian AI request failed (${response.status}).`;
       throw Object.assign(new Error(message), {
@@ -288,6 +289,10 @@ export function createXiatianHandlers({ dataRoot, saveProvider, settings, broadc
       if (!hasConfiguredDefault) await settings.update(next => ({ ...next, defaultProviderId: "xbuild-default" }));
       return;
     }
+    await saveProvider(
+      { id: "xbuild-default", isBuiltin: true, baseUrl: `${origin}/v1`, model: "" },
+      { activate: !hasConfiguredDefault },
+    );
     const models = await loadGuestCatalog();
     await saveProvider(
       { id: "xbuild-default", isBuiltin: true, baseUrl: `${origin}/v1`, model: models[0].id },
@@ -312,6 +317,7 @@ export function createXiatianHandlers({ dataRoot, saveProvider, settings, broadc
             (route && (route.provider !== "xbuild-default" || route.group !== selection.group || route.model !== selection.route.model || route.keyId !== null))) throw mismatch();
         if (!forResume && !grant.models.includes(selection.route.model)) throw mismatch();
         return { baseUrl: `${origin}/v1`, ...(forResume ? {} : { apiKey: grant.key }), model: selection.route.model,
+          maxTokens: 2048,
           api: selection.responses ? "openai-responses" : "openai-completions",
           supportsImages: selection.supportsImages, reasoning: selection.tags?.includes("Reasoning") };
       }

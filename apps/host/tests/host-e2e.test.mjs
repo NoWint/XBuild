@@ -64,7 +64,7 @@ async function startHost(dataRoot, env = {}) {
 
 async function waitFor(read) {
   for (let attempt = 0; attempt < 250; attempt++) {
-    const result = read();
+    const result = await read();
     if (result) return result;
     await new Promise((resolve) => setTimeout(resolve, 40));
   }
@@ -160,7 +160,7 @@ test("Xiatian account bootstraps the provider, hot-swaps keys, and resumes impor
     assert.equal((await host.call("sidebar-state", {})).sidebarWidth, 340);
     const rpc = (method, params) => host.call("rpc", { method, params });
     await host.call("xiatian-account", { op: "status" });
-    await waitFor(() => host.events.find(event => event.kind === "account/updated"));
+    await waitFor(async () => (await host.call("model-settings", { op: "read" })).defaultProviderId === "xiatianai");
     const read = await host.call("model-settings", { op: "read" });
     assert.equal(read.defaultProviderId, "xiatianai");
     assert.ok(read.providers.some(provider => provider.model === "legacy"));
@@ -322,6 +322,9 @@ test("anonymous first launch selects XBuild-Default and routes only its guest gr
     await waitFor(() => requests.length > before);
     assert.equal(requests.at(-1).key, "Bearer ephemeral-guest-key");
     assert.equal(requests.at(-1).payload.model, "free-model");
+    const outputLimit = requests.at(-1).payload.max_completion_tokens ?? requests.at(-1).payload.max_tokens;
+    assert.ok(Number.isInteger(outputLimit) && outputLimit > 0 && outputLimit <= 2048,
+      `Guest requests must respect the gateway output limit, received ${outputLimit}`);
     assert.equal(Object.hasOwn(requests.at(-1).payload, "group"), false);
     await assert.rejects(() => host.call("rpc", { method: "turn/start", params: {
       threadId: thread.id, model: listed.models[0].id,
@@ -349,6 +352,48 @@ test("anonymous first launch selects XBuild-Default and routes only its guest gr
     server.close();
     await fs.rm(dataRoot, { recursive: true, force: true });
     if (fallbackRoot) await fs.rm(fallbackRoot, { recursive: true, force: true });
+  }
+});
+
+test("unavailable guest gateway keeps the built-in provider visible and can recover on refresh", { timeout: 30000 }, async () => {
+  let available = false;
+  const server = http.createServer((request, response) => {
+    if (request.url === "/api/xbuild/guest/session") {
+      if (!available) {
+        response.writeHead(403).end(JSON.stringify({ success: false, code: "guest_unavailable" }));
+        return;
+      }
+      response.end(JSON.stringify({ success: true, data: {
+        api_key: "temporary-recovery-key", group: "XBuild-Default", models: ["recovered-model"], expires_at: Date.now() / 1000 + 900,
+      } }));
+      return;
+    }
+    if (request.url === "/v1/models") return response.end(JSON.stringify({ data: [{ id: "recovered-model" }] }));
+    response.writeHead(404).end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), "xbuild-guest-recovery-"));
+  let host;
+  try {
+    host = await startHost(dataRoot, { XBUILD_XIATIAN_ORIGIN: `http://127.0.0.1:${server.address().port}` });
+    const boot = await host.call("init", {});
+    assert.equal(boot.connected, true);
+    assert.equal(boot.config.defaultProviderId, "xbuild-default");
+    assert.deepEqual(boot.models, []);
+    assert.match(boot.error, /XBuild-Default/);
+    const settings = await host.call("model-settings", { op: "read" });
+    assert.ok(settings.providers.some(provider => provider.id === "xbuild-default" && provider.isBuiltin));
+    available = true;
+    const refreshed = await host.call("xiatian-account", { op: "catalog" });
+    assert.equal(refreshed.models[0].route.model, "recovered-model");
+    const listed = await host.call("rpc", { method: "model/list", params: {} });
+    assert.equal(listed.providerId, "xbuild-default");
+    assert.equal(listed.models[0].isDefault, true);
+  } finally {
+    await host?.close();
+    server.close();
+    await fs.rm(dataRoot, { recursive: true, force: true });
   }
 });
 

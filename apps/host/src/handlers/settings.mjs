@@ -33,7 +33,8 @@ export function createSettingsHandlers({ settings, broadcast }) {
       const baseUrl = typeof provider.baseUrl === "string" ? provider.baseUrl : (saved.baseUrl ?? "");
       const model = typeof provider.model === "string" ? provider.model : (saved.model ?? "");
       const endpoint = URL.parse(baseUrl);
-      if (!endpoint || !["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !model.trim()) {
+      if (!endpoint || !["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
+          (!model.trim() && id !== "xbuild-default")) {
         throw Object.assign(new Error("Enter an HTTP(S) API base URL and a model ID."), { code: "INVALID_PROVIDER" });
       }
       let apiKey = !builtin && typeof provider.apiKey === "string" ? provider.apiKey.trim() : "";

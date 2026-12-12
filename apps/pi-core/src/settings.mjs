@@ -26,6 +26,7 @@ export function providerConfigOf(settings) {
     contextWindow: Number.isInteger(provider.contextWindow) && provider.contextWindow > 0 ? provider.contextWindow : 128000,
     supportsImages: provider.supportsImages === true,
     reasoning: provider.reasoning === true,
+    maxTokens: Number.isInteger(provider.maxTokens) && provider.maxTokens > 0 ? provider.maxTokens : 16384,
   };
 }
 
@@ -47,7 +48,7 @@ export function modelsJsonOf(config) {
             reasoning: config.reasoning,
             input: config.supportsImages ? ["text", "image"] : ["text"],
             contextWindow: config.contextWindow,
-            maxTokens: 16384,
+            maxTokens: config.maxTokens,
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
           },
         ],
