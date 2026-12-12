@@ -399,6 +399,10 @@ test("unavailable guest gateway keeps the built-in provider visible and can reco
 
 test("real desktop shim handles streaming, approvals, interruption and restart", { timeout: 30000 }, async () => {
   const server = http.createServer(async (request, response) => {
+    if (request.url === "/api/xbuild/guest/session") {
+      response.writeHead(403).end(JSON.stringify({ success: false, code: "guest_unavailable" }));
+      return;
+    }
     let body = "";
     for await (const chunk of request) body += chunk;
     const message = JSON.parse(body).messages.at(-1);
@@ -423,9 +427,10 @@ test("real desktop shim handles streaming, approvals, interruption and restart",
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), "xbuild-host-"));
+  const env = { XBUILD_XIATIAN_ORIGIN: `http://127.0.0.1:${server.address().port}` };
   let host;
   try {
-    host = await startHost(dataRoot);
+    host = await startHost(dataRoot, env);
     const boot = await host.call("init", {});
     assert.equal(boot.connected, true);
     assert.deepEqual(boot.models, []);
@@ -446,7 +451,7 @@ test("real desktop shim handles streaming, approvals, interruption and restart",
     assert.equal(host.events.filter((event) => event.method === "item/agentMessage/delta").map((event) => event.params.delta).join(""), "XBuild ready");
     await host.close();
     host = null;
-    host = await startHost(dataRoot);
+    host = await startHost(dataRoot, env);
     const restored = await host.call("init");
     assert.deepEqual(restored.config.threadIds, [thread.id]);
     assert.equal(Object.hasOwn(restored.config, "provider"), false);

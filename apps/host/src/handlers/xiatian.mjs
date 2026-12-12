@@ -33,6 +33,7 @@ export function createXiatianHandlers({ dataRoot, saveProvider, settings, broadc
   let guest;
   let issuingGuest;
   let guestModels = [];
+  let loadingGuestCatalog;
   let activeSecret;
   let mutations = Promise.resolve();
   let envWrites = Promise.resolve();
@@ -148,13 +149,13 @@ export function createXiatianHandlers({ dataRoot, saveProvider, settings, broadc
       .map(entry => ({ ...entry, cached: true }));
   };
   async function loadGuestCatalog(force = false) {
+    if (loadingGuestCatalog) return loadingGuestCatalog;
     if (!force && guestModels.length) return guestModels;
-    const state = await settings.read();
-    const cached = cachedGuestCatalog(state);
-    if (!force && cached.length) {
-      guestModels = cached;
-      return guestModels;
-    }
+    loadingGuestCatalog = refreshGuestCatalog(force).finally(() => { loadingGuestCatalog = null; });
+    return loadingGuestCatalog;
+  }
+  async function refreshGuestCatalog(force) {
+    const cached = cachedGuestCatalog(await settings.read());
     try {
       const grant = await guestCredential(force);
       const response = await fetch(new URL("/v1/models", origin), {
