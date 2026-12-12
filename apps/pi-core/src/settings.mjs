@@ -24,6 +24,8 @@ export function providerConfigOf(settings) {
     model: provider.model,
     api: typeof provider.api === "string" && provider.api !== "" ? provider.api : "openai-completions",
     contextWindow: Number.isInteger(provider.contextWindow) && provider.contextWindow > 0 ? provider.contextWindow : 128000,
+    supportsImages: provider.supportsImages === true,
+    reasoning: provider.reasoning === true,
   };
 }
 
@@ -42,8 +44,8 @@ export function modelsJsonOf(config) {
           {
             id: config.model,
             name: config.model,
-            reasoning: false,
-            input: ["text"],
+            reasoning: config.reasoning,
+            input: config.supportsImages ? ["text", "image"] : ["text"],
             contextWindow: config.contextWindow,
             maxTokens: 16384,
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -62,7 +64,7 @@ export async function prepareAgentDir({ dataRoot, settings }) {
   const config = providerConfigOf(settings);
   if (config) {
     const tmp = `${modelsPath}.tmp`;
-    await fsp.writeFile(tmp, JSON.stringify(modelsJsonOf(config), null, 2) + "\n");
+    await fsp.writeFile(tmp, JSON.stringify(modelsJsonOf({ ...config, apiKey: "$XBUILD_RUNTIME_API_KEY" }), null, 2) + "\n", { mode: 0o600 });
     await fsp.rename(tmp, modelsPath);
   } else if (fs.existsSync(modelsPath)) {
     await fsp.unlink(modelsPath); // 未配置 provider 时不得沿用旧配置冒充可用

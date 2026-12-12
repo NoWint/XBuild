@@ -6,14 +6,29 @@ import path from "node:path";
 export function createSettingsStore(dataRoot) {
   const file = path.join(dataRoot, "settings", "settings.json");
   let cache = null;
+  let pending = Promise.resolve();
   const load = () => {
     if (cache) return cache;
     try {
-      cache = JSON.parse(fs.readFileSync(file, "utf8"));
+      const value = JSON.parse(fs.readFileSync(file, "utf8"));
+      cache = value && typeof value === "object" && !Array.isArray(value) ? value : {};
     } catch {
       cache = {};
     }
     return cache;
+  };
+  const update = (transform) => {
+    const operation = pending.then(async () => {
+      const next = await transform(load());
+      await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      const tmp = `${file}.${crypto.randomUUID()}.tmp`;
+      await fsp.writeFile(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+      await fsp.rename(tmp, file);
+      cache = next;
+      return next;
+    });
+    pending = operation.catch(() => {});
+    return operation;
   };
   return {
     /** 同步读（core-manager 拉起 core 时注入 env 用） */
@@ -23,12 +38,7 @@ export function createSettingsStore(dataRoot) {
     async read() {
       return load();
     },
-    async write(next) {
-      cache = next;
-      await fsp.mkdir(path.dirname(file), { recursive: true });
-      const tmp = `${file}.tmp`;
-      await fsp.writeFile(tmp, JSON.stringify(next, null, 2) + "\n");
-      await fsp.rename(tmp, file);
-    },
+    update,
+    write: (next) => update(() => next),
   };
 }

@@ -10,10 +10,12 @@ const log = (message) => process.stderr.write(`[pi-core] ${message}\n`);
 
 const dataRoot = process.env.XBUILD_DATA ?? `${process.env.HOME}/Library/Application Support/XBuild`;
 const settings = readInjectedSettings();
+delete process.env.XBUILD_SETTINGS;
 
 let runtime = null;
 try {
   runtime = await createPiRuntime({ dataRoot, settings, notify: (frame) => send(frame), log });
+  runtime.setServerRequestSink((frame) => send(frame));
   SERVER_INFO.model = runtime.providerModel;
   log(`runtime ready (provider configured: ${runtime.providerConfigured})`);
 } catch (error) {

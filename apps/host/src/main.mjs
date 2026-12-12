@@ -15,10 +15,17 @@ const dataRoot = process.env.XBUILD_DATA ?? `${process.env.HOME}/Library/Applica
 const log = (message) => process.stderr.write(`${message}\n`);
 
 const hub = createBroadcastHub();
+let clearTurn;
 // core 事件 → renderer 事件形状：协议通知用 kind:"notification"（与 OCD 桥一致），其余原样。
 const coreBroadcast = (event) => {
+  if (event.method === "turn/completed") clearTurn?.(event.params?.threadId, event.params?.turn?.id);
   if (event?.type === "core-event") hub.broadcast({ kind: "notification", method: event.method, params: event.params });
-  else hub.broadcast(event);
+  else {
+    hub.broadcast(event);
+    if (event?.type === "core-state" && ["starting", "ready", "exited"].includes(event.state)) {
+      hub.broadcast({ kind: "connection", connected: event.state === "ready" });
+    }
+  }
 };
 
 const settings = createSettingsStore(dataRoot);
@@ -30,13 +37,23 @@ const coreManager = await startCoreManager({
   log,
   onServerRequest: (message) => coreServerRequestSink?.(message),
 });
-const handlers = await registerHandlers({ settings, coreManager, broadcast: (event) => hub.broadcast(event), setCoreServerRequestSink: (fn) => (coreServerRequestSink = fn) });
+const handlers = await registerHandlers({ dataRoot, settings, coreManager, broadcast: hub.broadcast,
+  setCoreServerRequestSink(fn, clear) {
+    coreServerRequestSink = fn;
+    clearTurn = clear;
+  } });
 const dispatcher = createDispatcher({ handlers, log });
 
 // dispatcher 返回 {ok,result|error} 信封；WS 层需要的是 result 或抛错。
 const invoke = async (action, params) => {
+  const startedAt = Date.now();
   const envelope = await dispatcher.call(action, params, {});
-  if (!envelope.ok) throw Object.assign(new Error(envelope.error.message), { code: envelope.error.code });
+  const ms = Date.now() - startedAt;
+  if (!envelope.ok) {
+    log(`[call] ${action} -> ${envelope.error.code} (${ms}ms)`);
+    throw Object.assign(new Error(envelope.error.message), { code: envelope.error.code });
+  }
+  log(`[call] ${action} ok (${ms}ms)`);
   return envelope.result;
 };
 

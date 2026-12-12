@@ -13,15 +13,26 @@ export function createApprovalGate({ sendServerRequest }) {
   const send = (frame) => sendServerRequest(frame);
   const log = (message) => process.stderr.write(`[pi-core] ${message}\n`);
 
-  const requestDecision = (method, params) =>
+  const requestDecision = (method, params, signal) =>
     new Promise((resolve) => {
+      if (signal?.aborted) {
+        resolve({ decision: "deny" });
+        return;
+      }
       const id = nextApprovalId++;
-      const timer = setTimeout(() => {
+      const finish = (decision) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
         pending.delete(id);
+        resolve(decision);
+      };
+      const abort = () => finish({ decision: "deny", cancelled: true });
+      const timer = setTimeout(() => {
         log(`approval ${id} timed out; denying`);
-        resolve({ decision: "deny", timedOut: true });
+        finish({ decision: "deny", timedOut: true });
       }, APPROVAL_TIMEOUT_MS);
-      pending.set(id, resolve);
+      pending.set(id, finish);
+      signal?.addEventListener("abort", abort, { once: true });
       send({ id, method, params });
     });
 
@@ -33,37 +44,34 @@ export function createApprovalGate({ sendServerRequest }) {
         log(`approval response for unknown id ${frame.id}`);
         return false;
       }
-      pending.delete(frame.id);
       const raw = frame.result ?? {};
       const decision = raw.decision === "accept" || raw.decision === "acceptForSession" ? "allow" : "deny";
       resolve({ decision, cancelled: raw.decision === "cancel" });
       return true;
     },
     /** AgentSession.agent.beforeToolCall 钩子实现 */
-    beforeToolCall({ toolCall, args }) {
+    beforeToolCall({ toolCall, args }, location, signal) {
       const name = toolCall.name;
       if (ALWAYS_ALLOWED.has(name)) return undefined;
+      const item = { ...location, itemId: toolCall.id, toolName: name, toolCallId: toolCall.id };
       if (name === "bash") {
         return requestDecision("item/commandExecution/requestApproval", {
+          ...item,
           command: typeof args?.command === "string" ? args.command : JSON.stringify(args ?? {}),
-          toolName: name,
-          toolCallId: toolCall.id,
-        }).then((decision) => (decision.decision === "allow" ? undefined : { block: true, reason: "The user declined this command." }));
+        }, signal).then((decision) => (decision.decision === "allow" ? undefined : { block: true, reason: "The user declined this command." }));
       }
       if (name === "edit" || name === "write") {
         return requestDecision("item/fileChange/requestApproval", {
+          ...item,
           path: typeof args?.path === "string" ? args.path : undefined,
-          toolName: name,
-          toolCallId: toolCall.id,
           grantRoot: null,
-        }).then((decision) => (decision.decision === "allow" ? undefined : { block: true, reason: "The user declined this file change." }));
+        }, signal).then((decision) => (decision.decision === "allow" ? undefined : { block: true, reason: "The user declined this file change." }));
       }
       // 未知工具：默认询问（安全默认）
       return requestDecision("item/commandExecution/requestApproval", {
-        toolName: name,
-        toolCallId: toolCall.id,
+        ...item,
         args,
-      }).then((decision) => (decision.decision === "allow" ? undefined : { block: true, reason: "The user declined this tool." }));
+      }, signal).then((decision) => (decision.decision === "allow" ? undefined : { block: true, reason: "The user declined this tool." }));
     },
     dispose() {
       for (const resolve of pending.values()) resolve({ decision: "deny" });

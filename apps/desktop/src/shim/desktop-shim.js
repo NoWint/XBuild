@@ -10,8 +10,18 @@ const terminalListeners = new Set();
 async function connect() {
   const tauri = globalThis.__TAURI__;
   if (!tauri?.core?.invoke) throw new Error("XBuild desktop bridge: Tauri runtime is not available");
-  const { port, token } = await tauri.core.invoke("host_info");
-  const socket = new WebSocket(`ws://127.0.0.1:${port}`);
+  let info;
+  for (let attempt = 0; !info; attempt += 1) {
+    try { info = await tauri.core.invoke("host_info"); }
+    catch (error) {
+      if (attempt >= 59) throw error;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+  const { port, token } = info;
+  const url = new URL(`ws://127.0.0.1:${port}`);
+  url.searchParams.set("token", token);
+  const socket = new WebSocket(url);
   const pending = createPendingMap();
   let nextId = 1;
   await new Promise((resolve, reject) => {
